@@ -398,7 +398,7 @@ export class UI {
       const tt = d.querySelector('.turn-tag'); const tx = active ? (i === this.me ? 'Tocca a te' : 'Sta giocando') : '';
       if (tt.textContent !== tx) tt.textContent = tx;
       d.classList.toggle('pick', pickSeats.has(i));
-      const sub = p.offline ? '⚠ disconnesso' : `${p.fouls ? `${p.fouls} ${p.fouls === 1 ? 'fallo' : 'falli'}` : ''}${p.attacked ? (p.fouls ? ' · ' : '') + '⚔ ha attaccato' : ''}`;
+      const sub = p.offline ? '⚠ disconnesso' : g.rp && p.character === 'Annius' ? 'carte nascoste (potere)' : `${p.fouls ? `${p.fouls} ${p.fouls === 1 ? 'fallo' : 'falli'}` : ''}${p.attacked ? (p.fouls ? ' · ' : '') + '⚔ ha attaccato' : ''}`;
       d.classList.toggle('offline', !!p.offline);
       const s = d.querySelector('.sub'); if (s.textContent !== sub) s.textContent = sub;
       d.querySelector('.count').textContent = p.hand.length;
@@ -1427,7 +1427,12 @@ export class UI {
       case 'rpStart': {
         audio.sfx('choir'); this.render();
         const who = ev.owner === this.me ? 'il tuo prossimo turno' : `il prossimo turno di ${this.name(ev.owner)}`;
-        await this.info(ev.first ? 'Res Publica in apertura!' : 'Res Publica!', `Tutti giocano a carte scoperte fino a${who.slice(1)}. ${ev.first ? 'Niente carta d’ingresso: le vedi già tutte, memorizzale.' : 'Memorizza più che puoi.'}`);
+        // eccezione Annius: le sue carte restano coperte per gli altri
+        const an = g.players.find((p) => p.character === 'Annius');
+        const exc = !an ? '' : an.idx === this.me
+          ? ' <b>Potere di Annius</b>: le tue carte restano nascoste agli altri, tu invece le vedi.'
+          : ` Eccezione: le carte di <b>${this.name(an.idx)}</b> restano coperte, perché il <b>potere di Annius</b> le nasconde durante la Res Publica.`;
+        await this.info(ev.first ? 'Res Publica in apertura!' : 'Res Publica!', `Tutti giocano a carte scoperte fino a${who.slice(1)}.${exc} ${ev.first ? 'Niente carta d’ingresso: le vedi già tutte, memorizzale.' : 'Memorizza più che puoi.'}`);
         return;
       }
       case 'rpEnd': this.render(); this.flash('Fine della Res Publica'); await wait(600); return;
