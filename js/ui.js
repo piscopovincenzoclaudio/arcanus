@@ -141,7 +141,7 @@ export class UI {
     // ogni giocatore siede "dietro" le proprie carte: ritratto tra le carte e il bordo del tavolo
     const seatBand = medal + 18;                 // fascia del mio ritratto, in basso
     const myHh = Math.round(H * (portrait ? 0.25 : 0.25));
-    const myTopP = portrait ? H - promptH - myHh : H - seatBand - 8 - myHh;
+    const myTopP = portrait ? H - myHh - 14 : H - seatBand - 8 - myHh;
     if (portrait) {
       const oppH = Math.round(H * 0.22);
       boxes = opps.map((p, j) => ({ orient: 'top', head: { x: 8 + (j + 0.5) * ((W - 16) / k), y: 12 + medal / 2 + 8, mode: 'stack' }, grid: { x: 8 + j * ((W - 16) / k), y: 8 + medal + 52, w: (W - 16) / k, h: Math.max(60, oppH - medal - 40) } }));
@@ -166,8 +166,8 @@ export class UI {
     const mx = portrait ? 10 : W * 0.24, mw = portrait ? W - 20 : W * 0.52;
     L.seats[this.me] = { orient: 'bottom', box: { x: mx, y: myTop, w: mw, h: myH }, head: portrait ? { x: mx + 4, y: myTop - medal - 6 } : { x: W / 2, y: H - seatBand + 4, mode: 'cx' }, grid: { x: mx, y: myTop, w: mw, h: myH }, max: portrait ? 100 : 130 };
     // in orizzontale le richieste compaiono appena sopra la mia fila
-    L.promptBottom = portrait ? null : H - myTop + 10;
-    const cTop = portrait ? Math.max(H * 0.22, medal + 70) + 14 : (L.topBottom || 14) + 16, cBot = portrait ? myTop - medal - 14 : myTop - promptH - 16, cH = cBot - cTop;
+    L.promptBottom = portrait ? H - (myTop - medal - 12) + 4 : H - myTop + 10;
+    const cTop = portrait ? Math.max(H * 0.22, medal + 70) + 14 : (L.topBottom || 14) + 16, cBot = portrait ? myTop - medal - 18 - promptH : myTop - promptH - 16, cH = cBot - cTop;
     const cw = Math.max(48, Math.min(portrait ? 92 : 112, (cH - 30) / RATIO, (W - 40) / 3.8));
     const gap = cw * 0.3;
     const cy = cTop + (cH - 20 - cw * RATIO) / 2;
@@ -394,6 +394,7 @@ export class UI {
       const active = g.turn === i && (g.phase === 'play' || g.phase === 'war');
       d.classList.toggle('turn', active);
       d.classList.toggle('dealer', g.dealer === i);
+      d.classList.toggle('me', i === this.me);
       const tt = d.querySelector('.turn-tag'); const tx = active ? (i === this.me ? 'Tocca a te' : 'Sta giocando') : '';
       if (tt.textContent !== tx) tt.textContent = tx;
       d.classList.toggle('pick', pickSeats.has(i));
@@ -579,14 +580,24 @@ export class UI {
     const active = g.turn != null && (g.phase === 'play' || g.phase === 'war');
     if (!active) { gl.style.opacity = 0; return; }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const c of g.players[g.turn].hand) {
+    // carte raccolte nel ritratto (o nessuna carta): l'alone circonda tutto il riquadro del giocatore
+    const tucked = g.players[g.turn].hand.some((c) => pos.get(c.uid)?.tucked);
+    if (tucked) {
+      const se = this.seatsEl.querySelector(`.seat[data-idx="${g.turn}"]`);
+      if (se) {
+        const r = se.getBoundingClientRect(), pr = this.plane.getBoundingClientRect();
+        const tag = se.querySelector('.turn-tag')?.getBoundingClientRect();
+        x0 = r.left - pr.left; y0 = r.top - pr.top; x1 = r.right - pr.left; y1 = Math.max(r.bottom, tag?.bottom || 0) - pr.top;
+      }
+    }
+    for (const c of tucked ? [] : g.players[g.turn].hand) {
       const P = pos.get(c.uid); if (!P) continue;
       const w = BASE_W * P.s, h = BASE_H * P.s, side = Math.abs(P.rot || 0) === 90;
       const bx = P.rot === 90 ? P.x - h : P.x, by = P.rot === -90 ? P.y - w : P.y;
       x0 = Math.min(x0, bx); y0 = Math.min(y0, by); x1 = Math.max(x1, bx + (side ? h : w)); y1 = Math.max(y1, by + (side ? w : h));
     }
     if (x0 === Infinity) { const hd = L.seats[g.turn].head; x0 = hd.x - 60; x1 = hd.x + 60; y0 = hd.y - 40; y1 = hd.y + 60; }
-    const pad = 26;
+    const pad = tucked ? 8 : 26;
     gl.style.opacity = 1;
     gl.style.transform = `translate(${x0 - pad}px, ${y0 - pad}px)`;
     gl.style.width = (x1 - x0 + pad * 2) + 'px'; gl.style.height = (y1 - y0 + pad * 2) + 'px';

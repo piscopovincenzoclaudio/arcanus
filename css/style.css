@@ -643,3 +643,11 @@ button { font: inherit; color: inherit; }
 .menu-logo { flex: none; height: auto; aspect-ratio: auto; }
 .menu-logo img { width: 100%; height: auto; object-fit: contain; }
 @media (max-height: 820px) and (orientation: portrait) { .menu-logo { width: min(66vw, 360px); } }
+
+/* vista piatta: niente contesto 3D sul tavolo.
+   Safari (iPhone) in 3D ordina per profondità e ignora z-index: le velature del tavolo finivano sopra le carte */
+#plane { transform: none !important; transform-style: flat; }
+#cards, #fxp { transform-style: flat; }
+/* il mio "tocca a te" lo dice già la barra delle richieste */
+.seat.me .turn-tag { display: none !important; }
+#pile-label { white-space: nowrap; }
