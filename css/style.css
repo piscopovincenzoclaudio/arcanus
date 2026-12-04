@@ -655,6 +655,8 @@ button { font: inherit; color: inherit; }
 
 /* ===== arena pixel art ===== */
 #arena { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+#arena-fx { position: absolute; inset: 0; pointer-events: none; z-index: 60; }
+.px-sprite.px-fx { transition: none; }
 .px-sprite { position: absolute; left: 0; top: 0; transition: transform .35s steps(4); }
 .px-img { display: block; image-rendering: pixelated; image-rendering: crisp-edges; background-repeat: no-repeat; filter: drop-shadow(0 2px 0 rgba(0,0,0,.35)); }
 .px-shadow { position: absolute; left: 10%; right: 10%; bottom: -4px; height: 8px; border-radius: 50%; background: rgba(0,0,0,.35); }

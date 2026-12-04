@@ -4,7 +4,6 @@ import { Bot, LEVELS } from './bots.js';
 import { DEFS, CHARACTERS, PHASES } from './cards.js';
 import { audio } from './audio.js';
 import { Particles } from './env.js';
-import * as FIG from './figures.js';
 import { Arena } from './pixel.js';
 
 const BASE_W = 120, BASE_H = 166, RATIO = BASE_H / BASE_W;
@@ -167,11 +166,11 @@ export class UI {
     });
     const myH = myHh;
     const myTop = myTopP;
-    const mx = portrait ? 10 : W * 0.24, mw = portrait ? W - 20 : W * 0.52;
+    const mx = portrait ? Math.max(24, W * 0.07) : W * 0.24, mw = portrait ? W - 2 * Math.max(24, W * 0.07) : W * 0.52;
     L.seats[this.me] = { orient: 'bottom', box: { x: mx, y: myTop, w: mw, h: myH }, head: portrait ? { x: mx + 4, y: myTop - medal - 6 } : { x: W / 2, y: H - seatBand + 4, mode: 'cx' }, grid: { x: mx, y: myTop, w: mw, h: myH }, max: portrait ? 100 : 130 };
     // in orizzontale le richieste compaiono appena sopra la mia fila
     L.promptBottom = portrait ? H - (myTop - medal - 12) + 4 : H - myTop + 10;
-    const cTop = portrait ? Math.max(H * 0.22, medal + 70) + 14 : (L.topBottom || 14) + 16, cBot = portrait ? myTop - medal - 18 - promptH : myTop - promptH - 16, cH = cBot - cTop;
+    const cTop = portrait ? Math.max(H * 0.22, medal + 70) + 14 : (L.topBottom || 14) + 16, cBot = portrait ? myTop - medal - 18 - promptH - 84 : myTop - promptH - 16, cH = cBot - cTop;
     const cw = Math.max(48, Math.min(portrait ? 92 : 112, (cH - 30) / RATIO, (W - 40) / 3.8));
     const gap = cw * 0.3;
     const cy = cTop + (cH - 20 - cw * RATIO) / 2;
@@ -1253,11 +1252,10 @@ export class UI {
   }
 
   coin(toIdx) {
-    const P = this.pileC(), T = this.handC(toIdx);
-    const f = this.figure('', P.x, P.y, this.figW() * 0.35, { svg: FIG.coin() });
-    f.play([{ transform: 'scaleX(1)' }, { transform: 'scaleX(-1)' }], { duration: 220, iterations: 6, direction: 'alternate' });
+    const P = this.pileC(), T = this.arena.posOf(toIdx) || this.handC(toIdx);
+    const c = this.arena.fx('coin').size(this.arena.scale()).at(P.x, P.y);
     audio.sfx('coin');
-    f.move(T.x, T.y, 800, 'cubic-bezier(.3,.6,.3,1)').then(() => { audio.sfx('coins'); const q = f.at(); this.parts.burst('gold', q.x, q.y, 16); f.sink(250); });
+    c.go(T.x, T.y - 20, 700).then(() => { audio.sfx('coins'); this.fxBurst()('gold', T.x, T.y - 20, 16); c.remove(); });
   }
 
   // ---------- eventi del motore ----------
@@ -1396,21 +1394,15 @@ export class UI {
         audio.say('Mi oppongo!');
         this.render(); setTimeout(() => this.pileDust(), 380);
         this.flash(`${n(ev.p)} ${this.vb(ev.p, 'si oppone', 'ti opponi')} a ${label(ev.against)}`);
-        const T = this.handC(ev.p), P = this.pileC();
-        await this.camera({ x: T.x + (P.x - T.x) * 0.3, y: T.y + (P.y - T.y) * 0.3 }, { tilt: 30, zoom: 1.3, ms: 500 });
-        const f = this.figure('', T.x + (P.x - T.x) * 0.3, T.y + (P.y - T.y) * 0.3, this.figW() * 0.7, { svg: FIG.shield() });
-        await f.rise(400);
-        audio.sfx('shield'); this.shock(f.x, f.y, this.figW() * 2, 'rgba(150,220,255,.9)');
-        const q = f.at(); this.parts.burst('magic', q.x, q.y - 40, 30, { speed: 160 });
-        await wait(500); f.sink(); await wait(200); await this.cameraReset(450); return;
+        await this.arena.shieldAt(ev.p, wait, (k) => audio.sfx(k), this.fxBurst()); return;
       }
       case 'swapPile':
         if (ev.by != null) {
-          const P = this.pileC(), T = this.handC(ev.p);
-          const f = this.figure('', P.x, P.y, this.figW() * 0.75, { svg: FIG.conspirator(), flip: T.x < P.x });
-          await f.rise(250); audio.sfx('whoosh');
-          await f.move(T.x, T.y - 20, 380, 'cubic-bezier(.5,0,.9,.5)');
-          audio.sfx('stab'); const q = f.at(); this.parts.burst('spark', q.x, q.y, 18); f.sink(250);
+          const P = this.pileC(), T = this.arena.posOf(ev.p) || this.handC(ev.p);
+          const f = this.arena.fx('conspirator').size(this.arena.scale()).at(P.x, P.y + 30).face(T.x < P.x);
+          audio.sfx('whoosh'); f.set('act');
+          await f.go(T.x, T.y, 380, 4);
+          audio.sfx('stab'); this.fxBurst()('spark', T.x, T.y - 30, 18); this.arena.play(ev.p, 'hit', 900); f.hide(250);
         }
         audio.sfx('slide'); this.render();
         this.tick(ev.by != null ? `${n(ev.by)} sostituisce una carta di ${n(ev.p)}` : `${n(ev.p)} ${this.vb(ev.p, 'scambia', 'scambi')} una carta con gli scarti`);
@@ -1484,134 +1476,20 @@ export class UI {
     await this.endCine(skipped);
   }
 
+  fxStage() {
+    const sp = this.arena?.sprites || [];
+    if (!sp.length) return this.stage();
+    return { x: this.L.W / 2, y: Math.max(...sp.map((x) => x.y)) };
+  }
+  fxBurst() { return (t, x, y, n, o) => { const q = this.proj(x, y); this.parts.burst(t, q.x, q.y, n, o); }; }
+
   async choreo(ev, name, who) {
+    // tutte le scene in pixel art, al centro del tavolo, sopra le carte
     const g = this.game;
-    // tutte le scene si svolgono al centro del tavolo, ben visibili
-    const P = this.stage(), M = this.stage(), w = this.figW();
-    const all = g.players.map((p) => p.idx);
-    const hop = (f, n = 4, amt = 5, d = 170) => f.play([{ transform: 'translateY(0)' }, { transform: `translateY(-${amt}%)` }], { duration: d, iterations: n, direction: 'alternate' });
-    const face = (f, toX) => { f.el.querySelector('.fig-bb').style.transform = `translateX(-50%) rotateX(calc(-1 * var(--tilt))) ${toX < f.x ? 'scaleX(-1)' : ''}`; };
-    switch (name) {
-      case 'Pestis': {
-        audio.sfx('squeak');
-        const q = this.proj(P.x, P.y); this.parts.burst('miasma', q.x, q.y, 30, { speed: 90, spread: 70 });
-        const runs = [];
-        all.forEach((i, k) => { for (let r = 0; r < 2; r++) runs.push(this.runner('', P, { x: this.handC(i).x + (r ? 30 : -30), y: this.handC(i).y }, w * 0.5, 1100 + r * 200, { delay: k * 140 + r * 260, hop: 10, svg: FIG.rat() })); });
-        setTimeout(() => audio.sfx('squeak'), 600); setTimeout(() => audio.sfx('squeak'), 1200);
-        await Promise.race([Promise.all(runs), wait(2600)]); return;
-      }
-      case 'Feles': {
-        audio.sfx('meow');
-        const f = this.figure('', P.x, P.y, w * 0.9, { svg: FIG.cat() });
-        await f.rise(450);
-        for (const i of all) {
-          const T = this.handC(i);
-          face(f, T.x); hop(f, 4, 4, 160);
-          await f.move(T.x, T.y - 10, 520);
-          await f.play([{ transform: 'rotate(0)' }, { transform: 'rotate(-12deg) translateX(8%)' }, { transform: 'rotate(0)' }], { duration: 260 });
-          audio.sfx('hiss'); const q = f.at(); this.parts.burst('dust', q.x, q.y, 10, { speed: 80 });
-        }
-        face(f, P.x); hop(f, 4, 4, 160); await f.move(P.x, P.y, 500);
-        audio.sfx('meow'); f.sink(); await wait(250); return;
-      }
-      case 'Barbari': {
-        audio.sfx('horn'); audio.sfx('drums');
-        this.screenFlash('rgba(162,50,42,.35)', 700);
-        const cols = ['#7a3b1e', '#4a5a2a', '#5a2a4a', '#2a4a5a'];
-        const bs = all.map((i, k) => this.figure('', P.x + (k - (all.length - 1) / 2) * w * 0.5, P.y, w * 0.85, { svg: FIG.barbarian(cols[k % 4]) }));
-        await Promise.all(bs.map((f) => f.rise(500)));
-        audio.sfx('roar');
-        await Promise.all(bs.map((f, k) => { const T = this.handC(all[k]); face(f, T.x); hop(f, 6, 6, 150); return f.move(T.x, T.y, 800); }));
-        this.quake();
-        await Promise.all(bs.map((f) => f.play([{ transform: 'rotate(0)' }, { transform: 'rotate(-14deg)' }, { transform: 'rotate(16deg) scale(1.06)' }, { transform: 'rotate(0)' }], { duration: 420, iterations: 2 })));
-        bs.forEach((f) => { const q = f.at(); this.parts.burst('ember', q.x, q.y - w * 0.6, 14, { speed: 140 }); });
-        audio.sfx('clash');
-        bs.forEach((f) => f.sink(450)); await wait(350); return;
-      }
-      case 'Gladiator': {
-        audio.sfx('roar');
-        await this.arena.gladiator(ev.p, wait, (n) => audio.sfx(n), (x, y) => this.parts.burst('spark', x, y, 24, { speed: 150 }));
-        return;
-      }
-      case 'Pompeii': {
-        audio.sfx('rumble');
-        const f = this.figure('', M.x, M.y, w * 1.9, { svg: FIG.volcano() });
-        await f.rise(900);
-        audio.sfx('boom'); this.quake(true);
-        const lava = document.createElement('div'); lava.className = 'fx-lava'; this.fx.appendChild(lava); setTimeout(() => lava.remove(), 3300);
-        const q = f.at(), top = { x: q.x, y: q.y - w * 1.9 * 0.62 };
-        for (let k = 0; k < 14; k++) setTimeout(() => { this.parts.burst('ember', top.x, top.y, 26, { speed: 260, spread: 24 }); this.parts.burst('smoke', top.x, top.y - 10, 5, { spread: 30 }); }, k * 170);
-        for (let k = 0; k < 6; k++) setTimeout(() => this.parts.burst('ash', 0, 0, 25), 500 + k * 300);
-        await f.play([{ transform: 'translateX(0)' }, { transform: 'translateX(-1.5%)' }, { transform: 'translateX(1.5%)' }, { transform: 'translateX(0)' }], { duration: 160, iterations: 14 });
-        f.sink(700); await wait(600); return;
-      }
-      case 'ResPublica': {
-        audio.sfx('gong'); audio.sfx('choir');
-        const ss = [-1, 0, 1].map((d) => this.figure('', M.x + d * w * 0.6, M.y - Math.abs(d) * 20 + 10, w * 0.7, { svg: FIG.senator(d === 0) }));
-        await Promise.all(ss.map((f, k) => wait(k * 150).then(() => f.rise(550))));
-        ss.forEach((f, k) => { if (k !== 1) f.play([{ transform: 'rotate(0)' }, { transform: `rotate(${k ? 6 : -6}deg)` }, { transform: 'rotate(0)' }], { duration: 900 }); });
-        await ss[1].play([{ transform: 'none' }, { transform: 'translateY(-6%)' }, { transform: 'none' }], { duration: 900 });
-        const q = ss[1].at(); this.parts.burst('gold', q.x, q.y - w * 0.8, 40, { speed: 170, spread: w });
-        await wait(400); ss.forEach((f) => f.sink()); await wait(300); return;
-      }
-      case 'Oculus': case 'Manifestum': {
-        audio.sfx('chime');
-        const f = this.figure('', P.x, P.y - 10, w * (name === 'Oculus' ? 0.75 : 1), { svg: FIG.eye() });
-        await f.rise(500);
-        f.play([{ transform: 'translateY(0)' }, { transform: 'translateY(-12%)' }], { duration: 700, iterations: 2, direction: 'alternate', easing: 'ease-in-out' });
-        const q = f.at(); this.parts.burst('magic', q.x, q.y - w * 0.5, 50, { speed: 130, spread: w * 0.6 });
-        await f.play([{ transform: 'scale(1)', filter: 'brightness(1)' }, { transform: 'scale(1.15)', filter: 'brightness(1.8)' }, { transform: 'scale(1)', filter: 'brightness(1)' }], { duration: 900 });
-        f.sink(); await wait(200); return;
-      }
-      case 'Coniuratio': {
-        audio.sfx('whisper');
-        const f = this.figure('', P.x, P.y, w * 0.8, { svg: FIG.conspirator() });
-        await f.rise(450);
-        hop(f, 6, 3, 200);
-        await f.move(P.x - w * 0.4, P.y, 600); face(f, P.x + 100); await f.move(P.x + w * 0.4, P.y, 700);
-        audio.sfx('whoosh');
-        await f.play([{ transform: 'rotate(0)' }, { transform: 'rotate(-20deg)' }, { transform: 'rotate(12deg)' }, { transform: 'rotate(0)' }], { duration: 500 });
-        f.sink(); await wait(200); return;
-      }
-      case 'Negotium': {
-        const a = this.figure('', P.x - w * 0.9, P.y, w * 0.7, { svg: FIG.merchant('#2f6b8a') });
-        const b = this.figure('', P.x + w * 0.9, P.y, w * 0.7, { svg: FIG.merchant('#8a2a3a'), flip: true });
-        await Promise.all([a.rise(450), b.rise(450)]);
-        hop(a, 4, 4); hop(b, 4, 4);
-        await Promise.all([a.move(P.x - w * 0.28, P.y, 700), b.move(P.x + w * 0.28, P.y, 700)]);
-        audio.sfx('coins');
-        await Promise.all([a.play([{ transform: 'none' }, { transform: 'translateY(-5%)' }, { transform: 'none' }], { duration: 250, iterations: 3 }), b.play([{ transform: 'none' }, { transform: 'translateY(-5%)' }, { transform: 'none' }], { duration: 250, iterations: 3 })]);
-        const q = this.proj(P.x, P.y); this.parts.burst('gold', q.x, q.y - w * 0.6, 40, { speed: 150 });
-        a.sink(); b.sink(); await wait(300); return;
-      }
-      case 'Tributum': {
-        audio.sfx('coins');
-        const f = this.figure('', P.x, P.y, w * 0.95, { svg: FIG.chest() });
-        await f.rise(450);
-        for (let k = 0; k < 3; k++) { const q = f.at(); this.parts.burst('gold', q.x, q.y - w * 0.4, 20, { speed: 170 }); audio.sfx('coin'); await wait(260); }
-        f.sink(); await wait(200); return;
-      }
-      case 'Trepidatio': {
-        audio.sfx('whisper');
-        const cols = ['#b8862a', '#2f6b8a', '#8a2a3a', '#4a6a2a'];
-        const R = w * 0.9;
-        const cs = cols.map((c, k) => this.figure('', P.x + Math.cos(k * Math.PI / 2) * R, P.y + Math.sin(k * Math.PI / 2) * R * 0.5, w * 0.45, { svg: FIG.citizen(c) }));
-        await Promise.all(cs.map((f) => f.rise(400)));
-        cs.forEach((f) => hop(f, 14, 8, 140));
-        for (let step = 1; step <= 6; step++) {
-          await Promise.all(cs.map((f, k) => { const a = (k + step * 0.5) * Math.PI / 2; const nx = P.x + Math.cos(a) * R, ny = P.y + Math.sin(a) * R * 0.5; face(f, nx); return f.move(nx, ny, 260, 'linear'); }));
-        }
-        audio.sfx('whisper'); cs.forEach((f) => f.sink(350)); await wait(250); return;
-      }
-      case 'Mendicus': {
-        audio.sfx('coins');
-        const f = this.figure('', P.x, P.y, w * 0.8, { svg: FIG.beggar() });
-        await f.rise(450);
-        await f.play([{ transform: 'rotate(0)' }, { transform: 'rotate(10deg) translateY(4%)' }, { transform: 'rotate(0)' }], { duration: 700, iterations: 2 });
-        audio.sfx('coin'); f.sink(); await wait(200); return;
-      }
-      default: await wait(400);
-    }
+    await this.arena.choreo({
+      name, p: ev.p, players: g.players.map((p) => p.idx), stage: this.fxStage(),
+      wait, sfx: (k) => audio.sfx(k), burst: this.fxBurst(), quake: (on) => on && this.quake(true),
+    });
   }
 
   async shuffleFx(ev) {
@@ -1645,39 +1523,23 @@ export class UI {
     const C = this.L.center, cBottom = C.cy + C.cw * RATIO;
     hud.style.top = Math.round(this.proj(C.mid.x, cBottom).y + 12) + 'px';
     this.fx.appendChild(hud);
-    const A = this.handC(ev.a), D = this.handC(ev.d), M = { x: C.mid.x, y: cBottom - 4 }, w = this.figW();
-    await this.camera(M, { tilt: 34, zoom: 1.0, cy: 0.74 });
-
-    const fa = this.figure('', A.x, A.y, w, { svg: this.legionary(ev.a === this.me ? '#3e7b6f' : '#a2322a') });
-    const fd = this.figure('', D.x, D.y, w, { svg: this.legionary(ev.d === this.me ? '#3e7b6f' : '#6a2c8a'), flip: true });
-    await Promise.all([fa.rise(), fd.rise()]);
-    const march = (f) => f.play([{ transform: 'translateY(0)' }, { transform: 'translateY(-4%)' }], { duration: 200, iterations: 4, direction: 'alternate' });
-    march(fa); march(fd);
-    await Promise.all([fa.move(M.x - w * 0.45, M.y + 10, 800), fd.move(M.x + w * 0.45, M.y - 10, 800)]);
+    const M = this.fxStage();
+    const fight = await this.arena.war(ev.a, ev.d, ev.a === this.me ? '#3e7b6f' : '#a2322a', ev.d === this.me ? '#3e7b6f' : '#6a2c8a', M, wait, (k) => audio.sfx(k), this.fxBurst());
     const count = async (id, uids) => {
       let s = 0;
       for (const u of uids) { s += DEFS[g.cardByUid(u).name].elmi; const el = hud.querySelector('#' + id); if (el) el.textContent = s; audio.sfx('tick'); await wait(180); }
     };
     const counting = Promise.all([count('ws-d', ev.dUids), count('ws-a', ev.aUids)]);
-    for (let k = 0; k < 3; k++) {
-      await Promise.all([
-        fa.play([{ transform: 'none' }, { transform: 'translateX(18%) rotate(8deg)' }, { transform: 'none' }], { duration: 380 }),
-        fd.play([{ transform: 'none' }, { transform: 'translateX(18%) rotate(8deg)' }, { transform: 'none' }], { duration: 380 }),
-        wait(190).then(() => { audio.sfx('clash'); const q = this.proj(M.x, M.y); this.parts.burst('spark', q.x, q.y - w * 0.7, 26, { speed: 160 }); }),
-      ]);
-      await wait(120);
-    }
+    for (let k = 0; k < 3; k++) await fight.clash();
     await counting;
-    const winF = ev.winner === ev.a ? fa : fd, loseF = winF === fa ? fd : fa;
     this.arena.play(ev.winner, 'cheer', 2000); this.arena.play(ev.winner === ev.a ? ev.d : ev.a, 'hit', 1500);
     audio.sfx('roar');
     if (ev.winner === this.me) audio.say('Vittoria!');
-    await Promise.all([loseF.fall(), winF.play([{ transform: 'none' }, { transform: 'translateY(-10%) scale(1.1)' }, { transform: 'none' }], { duration: 700 })]);
+    const ending = fight.end(ev.winner === ev.a);
     const res = document.createElement('div'); res.className = 'inscription war-title'; res.style.fontSize = '1.1rem';
     res.textContent = `${ev.winner === this.me ? 'Hai vinto' : `Vince ${this.name(ev.winner)}`}${ev.ea === ev.ed ? ' (pari: vince chi difende)' : ''}`;
     hud.appendChild(res);
-    await wait(1300);
-    fa.sink(); fd.sink();
+    await Promise.all([wait(1300), ending]);
     this.floatText(ev.winner === ev.a ? ev.d : ev.a, '+2');
     await this.cameraReset();
     hud.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300 }).onfinish = () => hud.remove();
