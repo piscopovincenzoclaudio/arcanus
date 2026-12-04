@@ -104,7 +104,7 @@ export class UI {
 
   // annulla una richiesta in corso (decisa altrove, es. dall'host)
   cancelMode() {
-    if (this.mode) { if (this.mode.keepTemp) this.mode.keepTemp.forEach((u) => this.temp.delete(u)); this.mode = null; this.sel = null; this.sel2 = null; this.hidePrompt(); this.closePicker(); this.render(); }
+    if (this.mode) { if (this.mode.keepTemp) this.mode.keepTemp.forEach((u) => this.temp.delete(u)); this.idle(this.mode.act); this.mode = null; this.sel = null; this.sel2 = null; this.hidePrompt(); this.closePicker(); this.render(); }
   }
 
   name(i) { const p = this.game.players[i]; return i === this.me ? 'Tu' : (p.nick || p.character); }
@@ -143,8 +143,8 @@ export class UI {
     const myHh = Math.round(H * (portrait ? 0.25 : 0.25));
     const myTopP = portrait ? H - promptH - myHh : H - seatBand - 8 - myHh;
     if (portrait) {
-      const oppH = Math.round(H * 0.3);
-      boxes = opps.map((p, j) => ({ orient: 'top', head: { x: 8 + j * ((W - 16) / k) + 4, y: 12 }, grid: { x: 8 + j * ((W - 16) / k), y: 8 + medal + 14, w: (W - 16) / k, h: oppH - medal - 18 } }));
+      const oppH = Math.round(H * 0.22);
+      boxes = opps.map((p, j) => ({ orient: 'top', head: { x: 8 + (j + 0.5) * ((W - 16) / k), y: 12 + medal / 2 + 8, mode: 'stack' }, grid: { x: 8 + j * ((W - 16) / k), y: 8 + medal + 52, w: (W - 16) / k, h: Math.max(60, oppH - medal - 40) } }));
     } else {
       const stackW = medal + 56;                 // ritratto impilato (medaglione + nome) ai lati
       const sideW = Math.min(W * 0.15, 210);
@@ -167,7 +167,7 @@ export class UI {
     L.seats[this.me] = { orient: 'bottom', box: { x: mx, y: myTop, w: mw, h: myH }, head: portrait ? { x: mx + 4, y: myTop - medal - 6 } : { x: W / 2, y: H - seatBand + 4, mode: 'cx' }, grid: { x: mx, y: myTop, w: mw, h: myH }, max: portrait ? 100 : 130 };
     // in orizzontale le richieste compaiono appena sopra la mia fila
     L.promptBottom = portrait ? null : H - myTop + 10;
-    const cTop = portrait ? H * 0.3 + 14 : (L.topBottom || 14) + 16, cBot = portrait ? myTop - medal - 14 : myTop - promptH - 16, cH = cBot - cTop;
+    const cTop = portrait ? Math.max(H * 0.22, medal + 70) + 14 : (L.topBottom || 14) + 16, cBot = portrait ? myTop - medal - 14 : myTop - promptH - 16, cH = cBot - cTop;
     const cw = Math.max(48, Math.min(portrait ? 92 : 112, (cH - 30) / RATIO, (W - 40) / 3.8));
     const gap = cw * 0.3;
     const cy = cTop + (cH - 20 - cw * RATIO) / 2;
@@ -244,11 +244,25 @@ export class UI {
       pos.set(g.drawn.card.uid, { x: C.drawn.x, y: C.drawn.y, s: s0 * (hum ? 1.12 : 1), z: 300, rot: 4, zone: 'drawn' });
     }
     // mani
+    const pick = this.pickable();
     for (const p of g.players) {
       const seat = L.seats[p.idx];
       const side = seat.orient === 'left' || seat.orient === 'right';
       const f = side ? this.fitCol(p.hand.length, seat.grid, seat.max) : this.fitRow(p.hand.length, seat.grid, seat.max);
       const gap = 6, cw = f.cw, ch = cw * RATIO;
+      // carte degli avversari "nascoste" nel ritratto (basta il numero sul medaglione):
+      // sempre su schermo verticale, e quando sarebbero troppo piccole. Si riaprono quando servono:
+      // se una carta va scelta o è scoperta (Guerra, Res Publica, sbirciata…)
+      if (p.idx !== this.me && p.hand.length) {
+        const open = p.hand.some((c) => pick.has(c.uid) || this.isUp(c, 'hand', p.idx));
+        if (!open && (L.portrait || cw < 42)) {
+          const h = seat.head, md = L.medal;
+          const cx = h.mode ? h.x : h.x + md / 2, cy = h.mode === 'stack' ? h.y - 10 : h.y + md / 2;
+          const ts = (md * 0.55) / BASE_W;
+          p.hand.forEach((c, i) => pos.set(c.uid, { x: cx - (BASE_W * ts) / 2, y: cy - (BASE_H * ts) / 2, s: ts, z: 90 + i, zone: 'hand', owner: p.idx, tucked: true }));
+          continue;
+        }
+      }
       if (side) {
         // colonna verticale: carte ruotate verso il proprietario
         const cols = f.cols, rows = Math.ceil(p.hand.length / cols) || 1;
@@ -278,7 +292,6 @@ export class UI {
     }
     // applica
     if (this.zoomUid != null && !this.zoomForce && (!pos.has(this.zoomUid) || !this.isUp(g.cardByUid(this.zoomUid), pos.get(this.zoomUid).zone, pos.get(this.zoomUid).owner))) this.unzoom();
-    const pick = this.pickable();
     for (const [uid, P] of pos) {
       const c = g.cardByUid(uid);
       let el = this.els.get(uid);
@@ -297,6 +310,7 @@ export class UI {
         el._ft = setTimeout(() => { el.classList.remove('flying'); el.style.zIndex = el.dataset.z; }, 480);
       }
       el.dataset.zone = P.zone + (P.owner ?? '');
+      el.classList.toggle('tucked', !!P.tucked);
       el.dataset.z = P.z;
       if (!el.classList.contains('flying') && !el._drag) el.style.zIndex = P.z;
       if (!el._drag) el.style.transform = `translate(${P.x}px,${P.y}px) scale(${P.s}) rotate(${P.rot || 0}deg)`;
@@ -326,6 +340,7 @@ export class UI {
     }
     this.lastPos = pos;
     this.renderSeats();
+    this.seatsEl.querySelectorAll('.act-bubble').forEach((b) => this.placeBubble(b, +b.dataset.i));
     this.renderTurnGlow(pos);
     this.renderSnapBar();
     const pl = $('#pile-label');
@@ -372,7 +387,7 @@ export class UI {
     const pickSeats = this.pickableSeats();
     this.seatsEl.style.setProperty('--medal', L.medal + 'px');
     $('#prompt').style.bottom = L.promptBottom != null ? L.promptBottom + 'px' : '';
-    for (const d of this.seatsEl.children) {
+    for (const d of this.seatsEl.querySelectorAll('.seat')) {
       const i = +d.dataset.idx, p = g.players[i], h = L.seats[i].head;
       d.style.left = h.x + 'px'; d.style.top = h.y + 'px';
       d.classList.toggle('stack', h.mode === 'stack'); d.classList.toggle('cx', h.mode === 'cx');
@@ -645,7 +660,7 @@ export class UI {
   // ---------- richieste al giocatore ----------
   ask(kind, ctx) {
     return new Promise((resolve) => {
-      this.mode = { kind, ctx, resolve, picked: [] };
+      this.mode = { kind, ctx, resolve, picked: [], act: this.busy('choose', kind) };
       this.sel = null;
       this.showModePrompt();
       this.render();
@@ -654,6 +669,7 @@ export class UI {
   resolveMode(v) {
     const m = this.mode; if (!m) return;
     this.mode = null; this.sel2 = null; if (m.confirming) this.sel = null;
+    this.idle(m.act);
     this.modeTimer = null;
     this.hidePrompt();
     this.closePicker();
@@ -900,9 +916,11 @@ export class UI {
     const paused = pause && !PAUSE.on;
     if (paused) PAUSE.set(true);   // prima di mostrarlo, così la sua entrata non viene congelata
     this.fx.appendChild(b);
+    const act = pause ? this.busy('read') : null;
     return new Promise((res) => {
       const close = () => {
         if (b._done) return; b._done = true;
+        this.idle(act);
         if (paused) PAUSE.set(false);
         b.classList.add('out'); setTimeout(() => b.remove(), 250);
         res();
@@ -1334,7 +1352,7 @@ export class UI {
           }[ev.reason] || (many ? 'Ecco le carte.' : 'Ecco la carta.');
           const saved = visible ? { html: $('#prompt-text').innerHTML, nodes: [...$('#prompt-actions').childNodes] } : null;
           this.prompt(`${why} ${many ? 'Memorizzale' : 'Memorizzala'} con calma, poi premi Pronto.`, [{ t: 'Pronto', fn: () => skip(), cls: 'primary' }]);
-          await sp;
+          { const t = this.busy('peek', ev.reason); await sp; this.idle(t); }
           if (saved) { $('#prompt-text').innerHTML = saved.html; const a = $('#prompt-actions'); a.innerHTML = ''; saved.nodes.forEach((n) => a.appendChild(n)); }
           if (!saved && !this.mode && !this.react) this.hidePrompt();
           ev.uids.forEach((u) => this.temp.delete(u));
@@ -1709,11 +1727,81 @@ export class UI {
       const m = $('#modal'), c = $('#modal-card');
       c.innerHTML = html + `<div class="panel-actions" style="justify-content:center">${altText ? `<button class="btn ghost" id="m-alt">${altText}</button>` : ''}<button class="btn primary" id="m-ok">${okText}</button></div>`;
       m.classList.remove('hidden');
-      c.querySelector('#m-ok').onclick = () => { this.closeModal(); resolve('ok'); };
-      if (altText) c.querySelector('#m-alt').onclick = () => { this.closeModal(); resolve('alt'); };
+      const act = this.busy(this._modalAct || 'read'); this._modalAct = null;
+      c.querySelector('#m-ok').onclick = () => { this.idle(act); this.closeModal(); resolve('ok'); };
+      if (altText) c.querySelector('#m-alt').onclick = () => { this.idle(act); this.closeModal(); resolve('alt'); };
     });
   }
   closeModal() { $('#modal').classList.add('hidden'); }
 
-  stop() { this.unzoom(); if (this.game) this.game.dead = true; this.onStop?.(); this.game = null; this.hidePrompt(); this.closePicker(); this.fx.innerHTML = ''; }
+  // ---- cosa sto facendo (per gli altri giocatori online) ----
+  busy(a, k = null) {
+    const t = { a, k };
+    (this.acts ||= []).push(t);
+    this.onActivity?.({ a, k });
+    return t;
+  }
+  idle(t) {
+    if (!t || !this.acts) return;
+    this.acts = this.acts.filter((x) => x !== t);
+    const top = this.acts.at(-1);
+    this.onActivity?.(top ? { a: top.a, k: top.k } : null);
+  }
+  // fumetto sopra il ritratto di chi sta facendo qualcosa, con tempo trascorso e pulsante "Sveglia!"
+  showActivity(i, act) {
+    let b = this.seatsEl.querySelector(`.act-bubble[data-i="${i}"]`);
+    if (!act || i === this.me || !this.game) { b?.remove(); return; }
+    const K = {
+      turnStart: 'sta decidendo se pescare o dichiarare Guerra', drawn: 'sta decidendo cosa fare della carta pescata',
+      feles: 'sta scegliendo una carta da scartare', gladiator: 'sta scegliendo una carta da scartare',
+      oculus: 'sta scegliendo una carta da guardare', coniuratioTarget: 'sta scegliendo chi spiare',
+      coniuratioSwap: 'sta scegliendo quale carta sostituire', mendicus: 'sta frugando negli scarti',
+      negotium: 'sta scegliendo le carte da scambiare', tributum: 'sta scegliendo a chi imporre il tributo',
+      vitellius: 'sta scegliendo una carta da guardare', iulius: 'sta scegliendo le carte da guardare', entry: 'sta scegliendo una carta',
+    };
+    const what = act.a === 'choose' ? (K[act.k] || 'sta pensando') : act.a === 'peek' ? 'sta memorizzando le carte' : act.a === 'menu' ? 'ha aperto il menu' : 'sta leggendo';
+    if (!b) {
+      b = document.createElement('div'); b.className = 'act-bubble'; b.dataset.i = i;
+      b.innerHTML = `<span class="act-txt"></span><span class="act-dots"><i></i><i></i><i></i></span><span class="act-time"></span><button class="act-poke" type="button">Sveglia!</button>`;
+      b.querySelector('.act-poke').addEventListener('click', (e) => { e.stopPropagation(); audio.init(); this.onPoke?.(i); b.querySelector('.act-poke').disabled = true; setTimeout(() => { const x = b.querySelector('.act-poke'); if (x) x.disabled = false; }, 10000); });
+      this.seatsEl.appendChild(b);
+    }
+    if (b.dataset.what !== what) { b.dataset.what = what; b.dataset.t0 = Date.now(); b.querySelector('.act-txt').textContent = `${this.name(i)} ${what}`; }
+    this.placeBubble(b, i);
+    clearInterval(b._iv);
+    const tick = () => {
+      if (!b.isConnected) return clearInterval(b._iv);
+      const s = Math.floor((Date.now() - +b.dataset.t0) / 1000);
+      b.querySelector('.act-time').textContent = s >= 5 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '';
+      if (b.classList.contains('slow') !== s >= 15) { b.classList.toggle('slow', s >= 15); this.placeBubble(b, i); }
+    };
+    tick(); b._iv = setInterval(tick, 1000);
+  }
+  placeBubble(b, i) {
+    const S = this.L?.seats?.[i]; if (!S) return;
+    const h = S.head, md = this.L.medal;
+    let x = h.mode ? h.x : h.x + md / 2, y = h.mode === 'stack' ? h.y - md / 2 - 30 : h.y - 10;
+    b.classList.toggle('below', S.orient === 'top');
+    if (S.orient === 'top') y = h.y + md + 34;
+    const w = b.offsetWidth || 260;
+    x = Math.max(w / 2 + 10, Math.min(this.L.W - w / 2 - 10, x));
+    b.style.left = x + 'px'; b.style.top = y + 'px';
+  }
+  // battuta veloce di un giocatore: fumetto sopra il suo ritratto
+  showEmote(i, text) {
+    const S = this.L?.seats?.[i]; if (!S) return;
+    const b = document.createElement('div'); b.className = 'emote-bubble'; b.textContent = text;
+    this.seatsEl.appendChild(b); this.placeBubble(b, i);
+    b.style.top = (parseFloat(b.style.top) - (S.orient === 'top' ? -40 : 40)) + 'px';
+    audio.sfx('chime');
+    setTimeout(() => b.remove(), 3200);
+  }
+  poked(fromName) {
+    audio.sfx('horn');
+    document.getElementById('game')?.classList.add('poked');
+    setTimeout(() => document.getElementById('game')?.classList.remove('poked'), 700);
+    this.notice('', 'Sveglia!', `<b>${fromName}</b> ti ricorda che gli altri stanno aspettando.`);
+  }
+
+  stop() { this.acts = []; this.seatsEl?.querySelectorAll('.act-bubble, .emote-bubble').forEach((b) => b.remove()); this.unzoom(); if (this.game) this.game.dead = true; this.onStop?.(); this.game = null; this.hidePrompt(); this.closePicker(); this.fx.innerHTML = ''; }
 }

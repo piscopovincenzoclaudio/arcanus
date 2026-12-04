@@ -610,3 +610,36 @@ button { font: inherit; color: inherit; }
 .net-status { position: absolute; left: 50%; top: 52px; transform: translateX(-50%); z-index: 1400; padding: 8px 16px; border-radius: 999px; background: rgba(120,30,30,.92); border: 1px solid #ffb4a2; color: #fff1e8; font-size: .9rem; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
 .net-status.hidden { display: none; }
 .seat.offline .medal img { filter: grayscale(1) brightness(.6); }
+
+/* ===== mentre aspetti: cosa fanno gli altri ===== */
+.act-bubble, .emote-bubble { position: absolute; transform: translate(-50%, -100%); z-index: 700; pointer-events: none; white-space: nowrap; }
+.act-bubble.below, .emote-bubble.below { transform: translate(-50%, 0); }
+.act-bubble { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: rgba(20,9,8,.92); border: 1px solid rgba(111,179,164,.8); color: var(--travertine); font-size: .82rem; box-shadow: 0 6px 18px rgba(0,0,0,.5); animation: fadeIn .2s; }
+.act-txt { max-width: min(300px, 60vw); overflow: hidden; text-overflow: ellipsis; }
+.act-dots { display: inline-flex; gap: 3px; }
+.act-dots i { width: 5px; height: 5px; border-radius: 50%; background: #6fb3a4; animation: actDot 1.2s infinite ease-in-out; }
+.act-dots i:nth-child(2) { animation-delay: .15s; } .act-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes actDot { 0%, 80%, 100% { transform: translateY(0); opacity: .4; } 40% { transform: translateY(-4px); opacity: 1; } }
+.act-time { color: var(--gold-light); font-variant-numeric: tabular-nums; font-size: .78rem; }
+.act-time:empty { display: none; }
+.act-poke { display: none; pointer-events: auto; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--gold); background: linear-gradient(180deg, #d9b45f, #a8802f); color: #2a1a10; font: 700 .72rem var(--serif); letter-spacing: .04em; cursor: pointer; }
+.act-poke:disabled { opacity: .45; cursor: default; }
+.act-bubble.slow { border-color: var(--gold); pointer-events: auto; }
+.act-bubble.slow .act-poke { display: inline-block; }
+.emote-bubble { padding: 8px 14px; border-radius: 14px; background: #f4ead2; color: #2a1a10; font: 700 .95rem var(--serif); box-shadow: 0 6px 18px rgba(0,0,0,.5); animation: emoteIn 3.2s ease forwards; }
+@keyframes emoteIn { 0% { opacity: 0; margin-top: 10px; } 10% { opacity: 1; margin-top: 0; } 85% { opacity: 1; } 100% { opacity: 0; margin-top: -12px; } }
+.emotes { position: absolute; left: 14px; bottom: 14px; z-index: 1250; display: none; flex-direction: column; align-items: flex-start; gap: 6px; }
+#game.online .emotes { display: flex; }
+.emote-btn { padding: 8px 14px; border-radius: 999px; border: 1px solid #b8913f; background: linear-gradient(180deg, #3a1810, #24100a); color: var(--gold-light); font: 700 .8rem var(--serif); letter-spacing: .05em; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,.5); }
+.emote-list { display: grid; gap: 4px; padding: 6px; border-radius: 10px; background: rgba(20,9,8,.95); border: 1px solid #b8913f; }
+.emote-list[hidden] { display: none; }
+.emote-list button { text-align: left; padding: 6px 12px; border-radius: 6px; border: 0; background: transparent; color: var(--travertine); font: .9rem var(--serif); cursor: pointer; }
+.emote-list button:hover, .emote-list button:focus-visible { background: rgba(200,160,74,.18); color: var(--gold-light); }
+#game.poked #table { animation: poke .6s; }
+@keyframes poke { 20% { transform: translateX(-8px); } 40% { transform: translateX(8px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(4px); } }
+/* carte avversarie raccolte nel ritratto */
+.card.tucked { opacity: 0; pointer-events: none; transition: transform .45s cubic-bezier(.3,.7,.2,1), opacity .25s .2s; }
+/* logo: mai deformato (su iPhone il contenitore flessibile lo schiacciava) */
+.menu-logo { flex: none; height: auto; aspect-ratio: auto; }
+.menu-logo img { width: 100%; height: auto; object-fit: contain; }
+@media (max-height: 820px) and (orientation: portrait) { .menu-logo { width: min(66vw, 360px); } }

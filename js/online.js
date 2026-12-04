@@ -8,6 +8,9 @@ import { Bot } from './bots.js';
 import { hostRoom, joinRoom, makeCode, cleanCode } from './net.js';
 
 export const MAX_PLAYERS = 4;
+export const EMOTES = ['Ave!', 'Ahahah!', 'Maledizione!', 'Bravo!', 'Che fortuna…', 'Dai, sbrigati!'];
+const ACT_A = ['choose', 'peek', 'read', 'menu'];
+const cleanAct = (a) => (a && ACT_A.includes(a.a) ? { a: a.a, k: typeof a.k === 'string' ? a.k.slice(0, 24) : null } : null);
 const PING_MS = 2000, LOST_MS = 7000;
 const ACK_MS = 120000;       // quanto l'host aspetta che un amico finisca di vedere un evento
 const FALLBACK_MS = 25000;   // dopo quanto, se un amico è disconnesso, decide un bot al suo posto
@@ -70,7 +73,7 @@ export class HostSession {
     this.settings = { total: 2, level: 'intermedio', war: true };
     this.seats = [{ kind: 'host', nick: savedNick() || 'Host', char: null, online: true }];
     this.game = null; this.seq = 1; this.waits = new Map(); this.asks = new Map();
-    this.timer = null;
+    this.timer = null; this.acts = {};
   }
   async open() {
     this.room = await hostRoom(this.code, (c) => this.accept(c));
@@ -82,6 +85,7 @@ export class HostSession {
   link() { return `${location.origin}${location.pathname}${location.search.includes('net=bc') ? '?net=bc' : ''}#join=${this.code}`; }
   close() {
     clearInterval(this.timer);
+    this.ui.onActivity = null; this.ui.onPoke = null;
     PAUSE.listeners = PAUSE.listeners.filter((f) => f !== this._pl);
     for (const s of this.seats) if (s.conn) { s.conn.send({ t: 'end', why: 'host' }); s.conn.close(); }
     this.room?.close();
@@ -143,9 +147,32 @@ export class HostSession {
         case 'snap': if (this.game && s.pIdx != null && Number.isFinite(m.uid)) this.game.trySnap(s.pIdx, m.uid).catch(() => {}); break;
         case 'reorder': if (this.game && s.pIdx != null && Number.isFinite(m.uid)) this.game.reorder(s.pIdx, m.uid, m.to | 0); break;
         case 'bye': this.lost(seatIdx, true); break;
+        case 'act': if (this.game) this.setAct(seatIdx, cleanAct(m.act)); break;
+        case 'poke': this.poke(seatIdx, m.to | 0); break;
+        case 'emote': this.emote(seatIdx, m.k | 0); break;
       }
     });
     conn.onClose(() => { if (seatIdx >= 0 && this.seats[seatIdx]?.conn === conn) this.lost(seatIdx); });
+  }
+  // ---- interazione mentre si aspetta: chi sta facendo cosa, "sveglia", battute ----
+  setAct(i, act) {
+    this.acts[i] = act;
+    if (this.game) this.ui.showActivity(i, act);
+    this.seats.forEach((s, k) => { if (k !== i && s.kind === 'guest' && s.online) s.conn.send({ t: 'act', i, act }); });
+  }
+  poke(from, to) {
+    if (!this.game || from === to) return;
+    const s = this.seats[from], now = Date.now();
+    if (now - (s.lastPoke || 0) < 8000) return; s.lastPoke = now;
+    if (to === 0) this.ui.poked(s.nick);
+    else this.seats[to]?.online && this.seats[to].conn.send({ t: 'poke', from: s.nick });
+  }
+  emote(from, k) {
+    if (!this.game || !EMOTES[k]) return;
+    const s = this.seats[from], now = Date.now();
+    if (now - (s.lastEmote || 0) < 1200) return; s.lastEmote = now;
+    this.ui.showEmote(from, EMOTES[k]);
+    this.seats.forEach((x) => x.kind === 'guest' && x.online && x.conn.send({ t: 'emote', i: from, k }));
   }
   heartbeat() {
     const now = Date.now();
@@ -155,6 +182,7 @@ export class HostSession {
     const s = this.seats[i]; if (!s || !s.online) return;
     s.online = false; s.conn = null;
     if (!this.game) { if (left) this.seats.splice(i, 1); this.lobbyChanged(); return; }
+    this.setAct(i, null);
     const p = this.game.players[s.pIdx]; if (p) p.offline = true;
     // le attese su di lui si sbloccano; le sue decisioni passano al bot dopo un po'
     for (const [id, a] of this.asks) if (a.seat === i) a.armFallback();
@@ -172,7 +200,9 @@ export class HostSession {
       else players.push({ name: s.nick, kind: 'remote', agent: new RemoteAgent(this, i, level), character: s.char || undefined, nick: s.nick });
     });
     for (let i = players.length; i < n; i++) players.push({ name: 'Bot', kind: 'bot', agent: new Bot(level) });
-    this.asks.clear(); this.waits.clear();
+    this.asks.clear(); this.waits.clear(); this.acts = {};
+    this.ui.onActivity = (act) => this.setAct(0, act);
+    this.ui.onPoke = (to) => this.poke(0, to);
     this.game = this.ui.begin({
       players, level, war: this.settings.war, me: 0,
       onEvent: (ev) => this.onEvent(ev), onChange: () => this.sendStateSoon(),
@@ -196,6 +226,7 @@ export class HostSession {
     this.sendStart(i, true);
     // le richieste ancora aperte gli vengono riproposte
     for (const [id, a] of this.asks) if (a.seat === i) { a.cancelFallback(); s.conn.send({ t: a.kind, id, ...a.payload, st: snapshot(g, i) }); }
+    for (const [k, act] of Object.entries(this.acts)) if (act && +k !== i) s.conn.send({ t: 'act', i: +k, act });
     this.sendStateSoon(); this.ui.schedule();
   }
   sendStateSoon() {
@@ -248,8 +279,9 @@ export class HostSession {
       const s = this.seats[seat]; s?.online && s.conn.send({ t: 'cancel', id });
     });
   }
+  sendEmote(k) { this.emote(0, k); }
   endGame() {
-    this.game = null;
+    this.game = null; this.acts = {};
     this.seats.forEach((s) => s.online && s.conn.send({ t: 'lobbyBack' }));
     store.set('hosting', { code: this.code });
     this.lobbyChanged();
@@ -331,7 +363,8 @@ export class GuestSession {
     };
     setTimeout(tryOnce, 1000);
   }
-  leave() { this.closing = true; clearInterval(this.pinger); this.send({ t: 'bye' }); this.conn?.close(); forgetRoom(); }
+  sendEmote(k) { const now = Date.now(); if (now - (this._em || 0) < 1200) return; this._em = now; this.send({ t: 'emote', k }); }
+  leave() { this.closing = true; this.ui.onActivity = null; this.ui.onPoke = null; clearInterval(this.pinger); this.send({ t: 'bye' }); this.conn?.close(); forgetRoom(); }
   end(why) {
     if (this.ended) return; this.ended = true; clearInterval(this.pinger);
     if (why !== 'lost') forgetRoom();
@@ -355,6 +388,8 @@ export class GuestSession {
           this.replica.apply(m.st, this.meta);
           this.inGame = true; this.chain = Promise.resolve();
           ui.level = m.meta.level;
+          ui.onActivity = (act) => this.send({ t: 'act', act });
+          ui.onPoke = (to) => this.send({ t: 'poke', to });
           this.onStart?.();   // prima mostro il tavolo, poi lo disegno (serve la sua misura)
           ui.startGuest(this.replica, this.meta.me);
         } else { this.replica.apply(m.st, this.meta); ui.buildSeats(); ui.render(); }
@@ -386,6 +421,9 @@ export class GuestSession {
         return;
       }
       case 'cancel': if (this.asks.delete(m.id)) { ui.cancelMode(); ui.closeReact(); } return;
+      case 'act': if (this.replica) ui.showActivity(m.i, cleanAct(m.act)); return;
+      case 'poke': if (this.replica) ui.poked(String(m.from || 'Qualcuno').slice(0, 16)); return;
+      case 'emote': if (this.replica && EMOTES[m.k]) ui.showEmote(m.i, EMOTES[m.k]); return;
     }
   }
 }

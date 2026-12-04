@@ -4,7 +4,7 @@ import { PAUSE } from './engine.js';
 import { audio } from './audio.js';
 import { DEFS, CHARACTERS } from './cards.js';
 import { buildEnv, envPoint, marble, Particles } from './env.js';
-import { HostSession, GuestSession, savedNick, saveNick, lastRoom, cleanNick, MAX_PLAYERS } from './online.js';
+import { HostSession, GuestSession, savedNick, saveNick, lastRoom, cleanNick, MAX_PLAYERS, EMOTES } from './online.js';
 import { cleanCode } from './net.js';
 
 // ambiente romano
@@ -107,6 +107,7 @@ $('#btn-menu').onclick = async () => {
   audio.init();
   const guest = net?.role === 'guest', host = net?.role === 'host';
   if (!guest) pauseOn();
+  ui._modalAct = 'menu';
   const head = guest ? '<h2 class="inscription">Menu</h2><p>La partita <b>continua</b> per gli altri: torna presto.</p>'
     : host ? '<h2 class="inscription">Pausa</h2><p>La partita è ferma per tutti i giocatori finché non riprendi.</p>'
     : '<h2 class="inscription">Pausa</h2><p>La partita è ferma. Riprendi quando vuoi.</p>';
@@ -330,3 +331,15 @@ addEventListener('beforeunload', (e) => { if (net?.role === 'host' && (net.s.gam
   if (m) { openOnline(m[1]); history.replaceState(null, '', location.pathname + location.search); setTimeout(() => $('#net-nick').focus(), 100); }
 }
 window.__net = () => net;
+
+// battute veloci tra giocatori (solo online)
+$('#emote-list').innerHTML = EMOTES.map((t, k) => `<button type="button" data-k="${k}">${t}</button>`).join('');
+const toggleEmotes = (open) => { const l = $('#emote-list'); l.hidden = !open; $('#emote-btn').setAttribute('aria-expanded', String(open)); };
+$('#emote-btn').onclick = (e) => { e.stopPropagation(); toggleEmotes($('#emote-list').hidden); };
+$('#emote-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-k]'); if (!b || !net) return;
+  e.stopPropagation(); audio.init();
+  net.s.sendEmote(+b.dataset.k); toggleEmotes(false);
+});
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#emotes')) toggleEmotes(false); });
+setInterval(() => $('#game').classList.toggle('online', !!net && inGame()), 500);
