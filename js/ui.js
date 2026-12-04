@@ -5,6 +5,7 @@ import { DEFS, CHARACTERS, PHASES } from './cards.js';
 import { audio } from './audio.js';
 import { Particles } from './env.js';
 import * as FIG from './figures.js';
+import { Arena } from './pixel.js';
 
 const BASE_W = 120, BASE_H = 166, RATIO = BASE_H / BASE_W;
 const $ = (s, r = document) => r.querySelector(s);
@@ -34,6 +35,7 @@ export class UI {
     this.fxp = $('#fxp');
     this.probe = $('#probe');
     this.parts = new Particles($('#fxc'));
+    this.arena = new Arena(this);
     this.cardsEl = $('#cards');
     this.fx = $('#fx');
     this.seatsEl = $('#seats');
@@ -156,6 +158,8 @@ export class UI {
       const right = { orient: 'right', head: { x: W - 12 - stackW / 2, y: sTop + sideH / 2, mode: 'stack' }, grid: { x: W - 12 - stackW - 4 - sideW, y: sTop, w: sideW, h: sideH } };
       boxes = k === 1 ? [top] : k === 2 ? [left, right] : [left, top, right];
       L.topBottom = k !== 2 ? gTop + topGrid.h : 0;
+      L.sideLeft = k >= 2 ? left.grid.x + left.grid.w + 12 : W * 0.1;
+      L.sideRight = k >= 2 ? right.grid.x - 12 : W * 0.9;
     }
     opps.forEach((p, j) => {
       const b = boxes[j];
@@ -342,6 +346,7 @@ export class UI {
     this.renderSeats();
     this.seatsEl.querySelectorAll('.act-bubble').forEach((b) => this.placeBubble(b, +b.dataset.i));
     this.renderTurnGlow(pos);
+    this.arena.layout();
     this.renderSnapBar();
     const pl = $('#pile-label');
     pl.style.left = (C.deck.x) + 'px'; pl.style.top = (C.deck.y + C.cw * RATIO + 8) + 'px'; pl.style.width = C.cw + 'px';
@@ -371,6 +376,7 @@ export class UI {
   }
 
   buildSeats() {
+    this.arena.build(this.game.players);
     this.seatsEl.innerHTML = '';
     for (const p of this.game.players) {
       const d = document.createElement('button');
@@ -1281,6 +1287,7 @@ export class UI {
         await wait(700); return;
       }
       case 'turn':
+        this.arena.setActive(ev.p);
         this.render();
         this.tick(ev.p === this.me ? 'Tocca a te' : `Turno di ${n(ev.p)}`);
         // suggerimento una volta per partita (prime partite): lo scarto dell'identica non è ovvio
@@ -1325,6 +1332,7 @@ export class UI {
         const c = g.cardByUid(ev.uid);
         this.tick(`${n(ev.p)} ${this.vb(ev.p, 'scarta', 'scarti')} ${label(c.name)} per identità`);
         if (ev.p !== this.me) this.flash(`${n(ev.p)}: ${label(c.name)} uguale!`);
+        this.arena.play(ev.p, 'act', 900);
         return;
       }
       case 'foul': {
@@ -1333,6 +1341,7 @@ export class UI {
         this.els.get(ev.uid)?.classList.add('shake');
         const c = g.cardByUid(ev.uid);
         this.floatText(ev.p, 'Fallo!');
+        this.arena.play(ev.p, 'hit', 1200);
         this.flash(ev.p === this.me ? `Fallo! ${label(c.name)} non è uguale: peschi ${ev.penalty} ${ev.penalty === 1 ? 'carta' : 'carte'}` : `Fallo di ${n(ev.p)}: ${label(c.name)} non è uguale. +${ev.penalty} ${ev.penalty === 1 ? 'carta' : 'carte'}`, true);
         await wait(1500);
         this.temp.delete(ev.uid); this.els.get(ev.uid)?.classList.remove('shake'); this.render();
@@ -1376,7 +1385,7 @@ export class UI {
         }
         return;
       }
-      case 'effect': this.lastFx = { name: ev.name, p: ev.p }; return this.effectFx(ev);
+      case 'effect': this.lastFx = { name: ev.name, p: ev.p }; if (ev.p != null && ev.name !== 'Gladiator') this.arena.play(ev.p, 'act', 1400); return this.effectFx(ev);
       case 'noEffect': this.flash(`${label(ev.name)} senza effetto: c’è Res Publica`); await wait(900); return;
       case 'cancelled': this.flash(`${label(ev.name)} annullata per tutti`); await wait(900); return;
       case 'window':
@@ -1443,7 +1452,7 @@ export class UI {
       case 'reshuffle': audio.sfx('shuffle'); this.flash('Il mazzo è finito: si rimescolano gli scarti'); await wait(700); return;
       case 'deckEmpty': this.flash('Nessuna carta da pescare'); await wait(600); return;
       case 'war': return this.warFx(ev);
-      case 'mancheEnd': return this.mancheEnd(ev);
+      case 'mancheEnd': this.arena.setActive(null); this.arena.cheer(ev.winners || []); return this.mancheEnd(ev);
       case 'gameOver': return this.gameOver(ev);
     }
   }
@@ -1521,17 +1530,8 @@ export class UI {
       }
       case 'Gladiator': {
         audio.sfx('roar');
-        const f = this.figure('', P.x, P.y, w * 0.95, { svg: FIG.gladiator() });
-        await f.rise(500);
-        const T = ev.p != null ? this.handC(ev.p) : M;
-        face(f, T.x); hop(f, 4, 5, 170);
-        await f.move(P.x + (T.x - P.x) * 0.55, P.y + (T.y - P.y) * 0.55, 650);
-        for (let k = 0; k < 3; k++) {
-          await f.play([{ transform: 'rotate(0)' }, { transform: 'rotate(-12deg) translateX(-6%)' }, { transform: 'rotate(16deg) translateX(12%) scale(1.06)' }, { transform: 'rotate(0)' }], { duration: 360, easing: 'ease-out' });
-          audio.sfx('clash'); const q = f.at(); this.parts.burst('spark', q.x + w * 0.3, q.y - w * 0.6, 24, { speed: 150 });
-        }
-        await f.play([{ transform: 'none' }, { transform: 'translateY(-8%) scale(1.08)' }, { transform: 'none' }], { duration: 500 });
-        f.sink(); await wait(250); return;
+        await this.arena.gladiator(ev.p, wait, (n) => audio.sfx(n), (x, y) => this.parts.burst('spark', x, y, 24, { speed: 150 }));
+        return;
       }
       case 'Pompeii': {
         audio.sfx('rumble');
@@ -1669,6 +1669,7 @@ export class UI {
     }
     await counting;
     const winF = ev.winner === ev.a ? fa : fd, loseF = winF === fa ? fd : fa;
+    this.arena.play(ev.winner, 'cheer', 2000); this.arena.play(ev.winner === ev.a ? ev.d : ev.a, 'hit', 1500);
     audio.sfx('roar');
     if (ev.winner === this.me) audio.say('Vittoria!');
     await Promise.all([loseF.fall(), winF.play([{ transform: 'none' }, { transform: 'translateY(-10%) scale(1.1)' }, { transform: 'none' }], { duration: 700 })]);
@@ -1819,5 +1820,5 @@ export class UI {
     this.notice('', 'Sveglia!', `<b>${fromName}</b> ti ricorda che gli altri stanno aspettando.`);
   }
 
-  stop() { this.acts = []; this.seatsEl?.querySelectorAll('.act-bubble, .emote-bubble').forEach((b) => b.remove()); this.unzoom(); if (this.game) this.game.dead = true; this.onStop?.(); this.game = null; this.hidePrompt(); this.closePicker(); this.fx.innerHTML = ''; }
+  stop() { this.arena?.clear(); this.acts = []; this.seatsEl?.querySelectorAll('.act-bubble, .emote-bubble').forEach((b) => b.remove()); this.unzoom(); if (this.game) this.game.dead = true; this.onStop?.(); this.game = null; this.hidePrompt(); this.closePicker(); this.fx.innerHTML = ''; }
 }

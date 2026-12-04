@@ -185,12 +185,25 @@ function renderBook() {
   sheet.innerHTML = html;
   sheet.animate([{ opacity: 0, transform: 'translateY(8px) rotate(-.4deg)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' });
   $('#sheet-dots').innerHTML = pages > 1 ? Array.from({ length: pages }, (_, i) => `<i class="${i === page ? 'on' : ''}"></i>`).join('') : '';
+  $('#rule-sheet').scrollTop = 0;
   $('#sheet-prev').style.visibility = pages > 1 && page > 0 ? 'visible' : 'hidden';
   $('#sheet-next').style.visibility = pages > 1 && page < pages - 1 ? 'visible' : 'hidden';
 }
 $('#book-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { tab = +b.dataset.tab; page = 0; detail = null; audio.sfx('flip'); renderBook(); } });
 $('#sheet-prev').onclick = () => { page--; audio.sfx('flip'); renderBook(); };
 $('#sheet-next').onclick = () => { page++; audio.sfx('flip'); renderBook(); };
+// sul telefono: scorri col dito a destra/sinistra per cambiare foglio
+{
+  let sx = 0, sy = 0;
+  const sheetEl = $('#rule-sheet');
+  sheetEl.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  sheetEl.addEventListener('touchend', (e) => {
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const b = dx < 0 ? $('#sheet-next') : $('#sheet-prev');
+    if (b.style.visibility === 'visible') b.click();
+  }, { passive: true });
+}
 $('#rule-sheet').addEventListener('click', (e) => {
   const c = e.target.closest('[data-card]'), h = e.target.closest('[data-char]');
   if (c) { detail = { kind: 'card', id: c.dataset.card }; audio.sfx('flip'); renderBook(); }

@@ -652,3 +652,43 @@ button { font: inherit; color: inherit; }
 /* il mio "tocca a te" lo dice già la barra delle richieste */
 .seat.me .turn-tag { display: none !important; }
 #pile-label { white-space: nowrap; }
+
+/* ===== arena pixel art ===== */
+#arena { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.px-sprite { position: absolute; left: 0; top: 0; transition: transform .35s steps(4); }
+.px-img { display: block; image-rendering: pixelated; image-rendering: crisp-edges; background-repeat: no-repeat; filter: drop-shadow(0 2px 0 rgba(0,0,0,.35)); }
+.px-shadow { position: absolute; left: 10%; right: 10%; bottom: -4px; height: 8px; border-radius: 50%; background: rgba(0,0,0,.35); }
+.px-sprite.active .px-img { filter: drop-shadow(0 0 0 #fff) drop-shadow(0 0 6px rgba(111,179,164,.9)); animation: pxStep .6s steps(2) infinite alternate; }
+@keyframes pxStep { to { translate: 0 -4px; } }
+.px-sprite.shake .px-img { animation: pxHit .5s steps(5); filter: drop-shadow(0 0 0 #fff) sepia(1) saturate(4) hue-rotate(-30deg); }
+@keyframes pxHit { 20% { translate: -4px 0; } 40% { translate: 4px 0; } 60% { translate: -3px 0; } 80% { translate: 2px 0; } }
+.px-sprite.glad { z-index: 3; }
+
+/* ===== regole su telefono: leggibili, una pagina alla volta ===== */
+@media (max-width: 700px) {
+  #rules { padding: calc(var(--safe-t, 0px) + 8px) 8px calc(env(safe-area-inset-bottom, 0px) + 8px); align-items: stretch; justify-content: stretch; }
+  #rules .book { width: 100%; height: 100%; max-height: 100dvh; display: flex; flex-direction: column; gap: 8px; }
+  #rules .book-head { flex: none; gap: 8px; align-items: stretch; }
+  #rules .book-tabs { flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; gap: 4px; }
+  #rules .book-tabs::-webkit-scrollbar { display: none; }
+  #rules .book-tabs button { flex: none; padding: 9px 12px; font-size: .78rem; white-space: nowrap; border-radius: 6px; border-bottom: 1px solid rgba(200,160,74,.5); }
+  #rules .book-head [data-back] { flex: none; padding: 8px 12px; font-size: .78rem; min-width: 0; }
+  #rules .sheet-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; }
+  #rules .rule-sheet { flex: 1; min-height: 0; height: auto; border-width: 16px 16px; border-image-width: 16px 16px; padding: 6px 8px 10px; font-size: 1rem; line-height: 1.5; overflow-y: auto; -webkit-overflow-scrolling: touch; filter: none; }
+  #rules .rule-sheet h3 { font-size: 1.25rem; margin-bottom: 8px; }
+  #rules .rule-sheet p { max-width: none; }
+  /* frecce: in basso, accanto ai pallini */
+  #rules .nav-arrow { position: absolute; bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); width: 44px; height: 44px; font-size: 1.5rem; z-index: 2; }
+  #rules #sheet-prev { left: 12px; } #rules #sheet-next { right: 12px; }
+  #rules .sheet-dots { flex: none; min-height: 44px; align-items: center; }
+  /* immagini e griglie più compatte */
+  #rules .amph { flex-wrap: wrap; gap: 8px; justify-content: center; }
+  #rules .amph figure { margin: 0; width: 30%; display: grid; justify-items: center; text-align: center; }
+  #rules .amph i { width: min(76px, 22vw); height: min(76px, 22vw); }
+  #rules .amph figcaption { font-size: .7rem; }
+  #rules .card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  #rules .char-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  #rules .gchar img, #rules .gchar .medal { width: 100%; height: auto; }
+  #rules .gchar span, #rules .gchar b { font-size: .72rem; }
+  #rules .detail-art { width: 120px; }
+}
