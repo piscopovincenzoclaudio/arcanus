@@ -131,7 +131,7 @@ export class UI {
     if (!this.P || !this.P.W || !this.P.H) this.setupPlane();
     const P = this.P, g = this.game;
     const W = P.W, H = P.H, portrait = P.portrait;
-    const promptH = portrait ? 128 : 104;
+    const promptH = portrait ? 60 : 86;
     const opps = g.players.filter((p) => p.idx !== this.me);
     const k = opps.length;
     const L = { W, H, portrait, seats: {} };
@@ -170,8 +170,8 @@ export class UI {
     L.seats[this.me] = { orient: 'bottom', box: { x: mx, y: myTop, w: mw, h: myH }, head: portrait ? { x: mx + 4, y: myTop - medal - 6 } : { x: W / 2, y: H - seatBand + 4, mode: 'cx' }, grid: { x: mx, y: myTop, w: mw, h: myH }, max: portrait ? 100 : 130 };
     // in orizzontale le richieste compaiono appena sopra la mia fila
     L.promptBottom = portrait ? H - (myTop - medal - 12) + 4 : H - myTop + 10;
-    const cTop = portrait ? Math.max(H * 0.22, medal + 70) + 14 : (L.topBottom || 14) + 16, cBot = portrait ? myTop - medal - 18 - promptH - Math.max(24, Math.min(84, (H - 560) * 0.5)) : myTop - promptH - 16, cH = cBot - cTop;
-    const cw = Math.max(48, Math.min(portrait ? 92 : 112, (cH - 30) / RATIO, (W - 40) / 3.8));
+    const cTop = portrait ? Math.max(H * 0.22, medal + 70) + 14 : (L.topBottom || 14) + 16, cBot = portrait ? myTop - medal - 18 - promptH : myTop - promptH - 16, cH = cBot - cTop;
+    const cw = Math.max(48, Math.min(portrait ? 120 : 130, (cH - 30) / RATIO, portrait ? (W - 30) / 3.5 : (W - 40) / 3.8));
     const gap = cw * 0.3;
     const cy = cTop + (cH - 20 - cw * RATIO) / 2;
     L.center = { cw, deck: { x: W / 2 - cw * 1.5 - gap, y: cy }, pile: { x: W / 2 - cw / 2, y: cy }, drawn: { x: W / 2 + cw / 2 + gap, y: cy - 6 }, cy, cH, mid: { x: W / 2, y: cy + cw * RATIO / 2 } };

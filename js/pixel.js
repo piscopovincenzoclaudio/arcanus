@@ -156,33 +156,14 @@ export class Arena {
     const n = this.sprites.length;
     // ordine del giro a partire da me: io, poi gli altri in senso orario
     const order = []; for (let k = 0; k < n; k++) order.push((ui.me + k) % n);
-    const leftEdge = C.deck.x - 18, rightEdge = C.drawn.x + C.cw + 18;
-    let S = Math.max(2, Math.min(5, Math.round((cardH * 0.72) / H)));
-    const sideRoomL = leftEdge - (L.portrait ? 12 : (L.sideLeft || L.W * 0.2)), sideRoomR = (L.portrait ? L.W - 12 : (L.sideRight || L.W * 0.8)) - rightEdge;
-    const half = Math.ceil(n / 2);
-    // scala più grande che entra ai lati (fino alla misura ideale)
-    const fit = (room, k) => (k ? Math.floor((room / k - 14) / W) : 99);
-    S = Math.min(S, fit(sideRoomL, half), fit(sideRoomR, n - half));
-    if (!L.portrait && S >= 3) {
-      const left = order.slice(0, half), right = order.slice(half);
-      left.forEach((i, k) => this.sprites[i].size(S) || this.sprites[i].at(leftEdge - (W * S) / 2 - k * (W * S + 14), feet));
-      right.forEach((i, k) => this.sprites[i].size(S) || this.sprites[i].at(rightEdge + (W * S) / 2 + k * (W * S + 14), feet));
-    } else {
-      const gap = 10;
-      const fitW = Math.floor((L.W - 40 - (n - 1) * gap) / (n * W));
-      let y;
-      if (L.portrait) {
-        // telefono: nella fascia libera tra mazzo/scarti e la barra delle richieste, il più grandi possibile
-        const top = feet + 14, bot = L.H - (L.promptBottom || 0) - 70;
-        S = Math.max(Math.min(3, fitW), Math.min(6, fitW, Math.floor((bot - top) / (H + 2))));
-        y = Math.round(top + (bot - top + H * S) / 2);
-      } else {
-        S = Math.max(2, Math.min(4, fitW, Math.round((cardH * 0.6) / H)));
-        y = feet + 12 + H * S;
-      }
-      const tot = n * W * S + (n - 1) * gap;
-      order.forEach((i, k) => { this.sprites[i].size(S); this.sprites[i].at(L.W / 2 - tot / 2 + (W * S) / 2 + k * (W * S + gap), y); });
-    }
+    // i personaggi compaiono solo durante le scene, al posto di mazzo e scarti (che spariscono)
+    const gap = 10;
+    const fitW = Math.floor((L.W - 40 - (n - 1) * gap) / (n * W));
+    const room = Math.max(C.cH || cardH * 1.4, cardH * 1.2);
+    const S = Math.max(2, Math.min(6, fitW, Math.floor((room * 0.75) / H)));
+    const y = Math.round(C.cy + cardH / 2 + (H * S) / 2);
+    const tot = n * W * S + (n - 1) * gap;
+    order.forEach((i, k) => { this.sprites[i].size(S); this.sprites[i].at(L.W / 2 - tot / 2 + (W * S) / 2 + k * (W * S + gap), y); });
     this.sprites.forEach((s, i) => s.el.classList.toggle('active', i === this.active));
   }
   tick() {
@@ -345,11 +326,16 @@ const _tick = Arena.prototype.tick;
 Arena.prototype.tick = function () { _tick.call(this); this.fxs?.forEach((s) => s.tick()); };
 const _clear = Arena.prototype.clear;
 Arena.prototype.clear = function () { _clear.call(this); this.fxs?.forEach((s) => s.remove()); };
-Arena.prototype.scale = function () { return (this.sprites[0]?.scale || 3) + 1; };
+Arena.prototype.scale = function () { return Math.min(6, (this.sprites[0]?.scale || 3) + 1); };
+// scena: via mazzo e scarti, dentro i personaggi
+Arena.prototype.sceneOn = function () { this.scenes = (this.scenes || 0) + 1; this.ui.plane.classList.add('scene'); this.el?.classList.add('on'); };
+Arena.prototype.sceneOff = function () { this.scenes = Math.max(0, (this.scenes || 0) - 1); if (!this.scenes) { this.ui.plane.classList.remove('scene'); this.el?.classList.remove('on'); } };
+Arena.prototype.inScene = async function (fn) { this.sceneOn(); try { await new Promise((r) => setTimeout(r, 280)); return await fn(); } finally { this.sceneOff(); } };
 Arena.prototype.posOf = function (i) { const s = this.sprites[i]; return s ? { x: s.x, y: s.y } : null; };
 
 // coreografie: ctx = { name, p, players, stage:{x,y}, W, wait, sfx, burst(type,x,y,n,opts), quake(on) }
-Arena.prototype.choreo = async function (ctx) {
+Arena.prototype.choreo = function (ctx) { return this.inScene(() => this._choreo(ctx)); };
+Arena.prototype._choreo = async function (ctx) {
   const { name, p, players, stage: St, wait, sfx, burst } = ctx;
   const S = this.scale(), L = this.ui.L;
   const near = (i, dx = 0) => { const q = this.posOf(i); return q ? { x: q.x + dx, y: q.y } : St; };
@@ -469,7 +455,8 @@ Arena.prototype.choreo = async function (ctx) {
 };
 
 // Oppositio: scudo che compare davanti a chi si oppone
-Arena.prototype.shieldAt = async function (i, wait, sfx, burst) {
+Arena.prototype.shieldAt = function (...a) { return this.inScene(() => this._shieldAt(...a)); };
+Arena.prototype._shieldAt = async function (i, wait, sfx, burst) {
   const S = this.scale(); const q = this.posOf(i) || { x: this.ui.L.W / 2, y: this.ui.stage().y };
   const s = this.fx('shield').size(S).at(q.x, q.y + 4);
   s.el.style.opacity = '0'; await wait(20); s.el.style.transition = 'opacity .25s steps(3)'; s.el.style.opacity = '1';
@@ -479,7 +466,8 @@ Arena.prototype.shieldAt = async function (i, wait, sfx, burst) {
 
 // Guerra: due legionari si scontrano al centro
 Arena.prototype.war = async function (a, d, aCol, dCol, center, wait, sfx, burst) {
-  const S = this.scale(), L = this.ui.L;
+  const S = this.scale(), L = this.ui.L, arena = this;
+  this.sceneOn(); await wait(280);
   const fa = this.fx('legionary', aCol).size(S).at(-40, center.y), fd = this.fx('legionary', dCol).size(S).at(L.W + 40, center.y).face(true);
   this.play(a, 'act', 900); this.play(d, 'act', 900);
   await Promise.all([fa.go(center.x - W * S * 0.7, center.y, 900), fd.go(center.x + W * S * 0.7, center.y, 900)]);
@@ -489,6 +477,7 @@ Arena.prototype.war = async function (a, d, aCol, dCol, center, wait, sfx, burst
       const win = winnerIsA ? fa : fd, lose = winnerIsA ? fd : fa;
       lose.set('hit'); win.set('cheer'); await wait(900);
       lose.hide(300); await win.go(win.x, center.y - 10, 300, 3); await wait(300); win.hide(300); await wait(320);
+      arena.sceneOff();
     },
   };
 };

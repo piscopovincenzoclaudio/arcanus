@@ -654,7 +654,9 @@ button { font: inherit; color: inherit; }
 #pile-label { white-space: nowrap; }
 
 /* ===== arena pixel art ===== */
-#arena { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+#arena { position: absolute; inset: 0; pointer-events: none; z-index: 2; opacity: 0; transition: opacity .25s steps(3); }
+#arena.on { opacity: 1; }
+#plane.scene #cards > [data-zone="deck"], #plane.scene #cards > [data-zone="pile"], #plane.scene #pile-label { opacity: 0 !important; pointer-events: none; }
 #arena-fx { position: absolute; inset: 0; pointer-events: none; z-index: 60; }
 .px-sprite.px-fx { transition: none; }
 .px-sprite { position: absolute; left: 0; top: 0; transition: transform .35s steps(4); }
