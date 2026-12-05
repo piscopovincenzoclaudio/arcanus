@@ -169,10 +169,18 @@ export class Arena {
       right.forEach((i, k) => this.sprites[i].size(S) || this.sprites[i].at(rightEdge + (W * S) / 2 + k * (W * S + 14), feet));
     } else {
       const gap = 10;
-      S = Math.max(2, Math.min(L.portrait ? 3 : 4, Math.floor((L.W - 40 - (n - 1) * gap) / (n * W)), Math.round((cardH * 0.6) / H)));
+      const fitW = Math.floor((L.W - 40 - (n - 1) * gap) / (n * W));
+      let y;
+      if (L.portrait) {
+        // telefono: nella fascia libera tra mazzo/scarti e la barra delle richieste, il più grandi possibile
+        const top = feet + 14, bot = L.H - (L.promptBottom || 0) - 70;
+        S = Math.max(Math.min(3, fitW), Math.min(6, fitW, Math.floor((bot - top) / (H + 2))));
+        y = Math.round(top + (bot - top + H * S) / 2);
+      } else {
+        S = Math.max(2, Math.min(4, fitW, Math.round((cardH * 0.6) / H)));
+        y = feet + 12 + H * S;
+      }
       const tot = n * W * S + (n - 1) * gap;
-      // schermo stretto: in fila sopra mazzo e scarti (sotto c'è la barra delle richieste)
-      const y = feet + 12 + H * S;
       order.forEach((i, k) => { this.sprites[i].size(S); this.sprites[i].at(L.W / 2 - tot / 2 + (W * S) / 2 + k * (W * S + gap), y); });
     }
     this.sprites.forEach((s, i) => s.el.classList.toggle('active', i === this.active));

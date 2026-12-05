@@ -170,7 +170,7 @@ export class UI {
     L.seats[this.me] = { orient: 'bottom', box: { x: mx, y: myTop, w: mw, h: myH }, head: portrait ? { x: mx + 4, y: myTop - medal - 6 } : { x: W / 2, y: H - seatBand + 4, mode: 'cx' }, grid: { x: mx, y: myTop, w: mw, h: myH }, max: portrait ? 100 : 130 };
     // in orizzontale le richieste compaiono appena sopra la mia fila
     L.promptBottom = portrait ? H - (myTop - medal - 12) + 4 : H - myTop + 10;
-    const cTop = portrait ? Math.max(H * 0.22, medal + 70) + 14 : (L.topBottom || 14) + 16, cBot = portrait ? myTop - medal - 18 - promptH - 84 : myTop - promptH - 16, cH = cBot - cTop;
+    const cTop = portrait ? Math.max(H * 0.22, medal + 70) + 14 : (L.topBottom || 14) + 16, cBot = portrait ? myTop - medal - 18 - promptH - Math.max(24, Math.min(84, (H - 560) * 0.5)) : myTop - promptH - 16, cH = cBot - cTop;
     const cw = Math.max(48, Math.min(portrait ? 92 : 112, (cH - 30) / RATIO, (W - 40) / 3.8));
     const gap = cw * 0.3;
     const cy = cTop + (cH - 20 - cw * RATIO) / 2;
@@ -349,7 +349,7 @@ export class UI {
     this.renderSnapBar();
     const pl = $('#pile-label');
     pl.style.left = (C.deck.x) + 'px'; pl.style.top = (C.deck.y + C.cw * RATIO + 8) + 'px'; pl.style.width = C.cw + 'px';
-    pl.textContent = `Mazzo ${g.deck.length}`;
+    pl.textContent = ''; pl.style.display = 'none';
     $('#rp-frame').classList.toggle('on', !!g.rp);
     $('#hud-title').textContent = `Manche ${g.manche}`;
   }
