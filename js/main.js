@@ -6,6 +6,8 @@ import { DEFS, CHARACTERS } from './cards.js';
 import { buildEnv, envPoint, marble, Particles } from './env.js';
 import { HostSession, GuestSession, savedNick, saveNick, lastRoom, cleanNick, MAX_PLAYERS, EMOTES } from './online.js';
 import { cleanCode } from './net.js';
+import { initInstall } from './install.js';
+initInstall();
 
 // ambiente romano
 const envEl = $('#env') || document.querySelector('#env');

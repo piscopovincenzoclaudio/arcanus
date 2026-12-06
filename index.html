@@ -8,11 +8,24 @@
 <meta name="color-scheme" content="dark">
 <meta name="darkreader-lock">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Arcanus">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
 <title>Arcanus</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <div id="app">
+  <div id="install-help" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="ih-title">
+    <div class="modal-card install-card">
+      <h2 id="ih-title">Arcanus sulla schermata Home</h2>
+      <div id="ih-body"></div>
+      <button class="btn primary" id="ih-ok">Ho capito</button>
+    </div>
+  </div>
   <div id="env" aria-hidden="true"></div>
   <canvas id="envfx" aria-hidden="true"></canvas>
 
@@ -26,6 +39,7 @@
         <button class="btn" id="go-online">Gioca online</button>
         <button class="btn" data-go="rules">Regole</button>
         <button class="btn ghost" data-go="credits">Crediti</button>
+        <button class="btn ghost install-btn hidden" id="btn-install">📲 Installa app</button>
       </div>
     </div>
   </section>

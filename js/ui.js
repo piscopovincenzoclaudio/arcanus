@@ -713,6 +713,8 @@ export class UI {
         const acts = [{ t: 'Pesca', cls: 'primary', fn: () => this.resolveMode({ draw: true }) }];
         if (g.opts.war) acts.push({ t: 'Dichiara Guerra', cls: 'war' + (ctx.warTargets.length ? '' : ' war-off'), fn: () => {
           if (!ctx.warTargets.length) { this.warNope(null); return; }
+          // un solo avversario attaccabile: niente scelta, solo conferma
+          if (ctx.warTargets.length === 1) { const t = ctx.warTargets[0]; this.confirm(`Dichiari <b>Guerra</b> a ${this.name(t)}?`, () => this.resolveMode({ war: t }), null); return; }
           m.warPick = true;
           this.prompt('Chi attacchi? Tocca un avversario evidenziato.', [{ t: 'Annulla', fn: () => { m.warPick = false; this.showModePrompt(); this.render(); } }]);
           this.render();
@@ -741,6 +743,7 @@ export class UI {
         this.timed(TIMES.choice, () => rand(ctx.uids));
         break;
       case 'coniuratioTarget':
+        if (ctx.players.length === 1) { this.resolveMode(ctx.players[0]); break; } // un solo avversario: ovvio chi
         this.prompt('<b>Coniuratio</b>: scegli l’avversario di cui guardare le carte.', []);
         this.timed(TIMES.choice, () => rand(ctx.players));
         break;
@@ -765,6 +768,7 @@ export class UI {
         });
         break;
       case 'tributum':
+        if (ctx.players.length === 1) { this.resolveMode(ctx.players[0]); break; }
         this.prompt('<b>Tributum</b>: scegli l’avversario che pesca una carta.', []);
         this.timed(TIMES.choice, () => rand(ctx.players));
         break;
