@@ -379,6 +379,7 @@ export class Game {
     const uid = await this.choose(a, 'oculus', { uids: all });
     const owner = this.ownerOf(uid);
     if (!owner) return;
+    await this.emit({ type: 'oculusPick', p: a.idx, owner: owner.idx, uid });
     if (owner.idx !== a.idx) {
       const opp = await this.oppose(card, [owner.idx], 'each', a);
       if (opp.size) return;

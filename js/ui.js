@@ -852,8 +852,14 @@ export class UI {
   askReact(ctx) {
     return new Promise((resolve) => {
       this.react = { resolve, ctx };
-      const who = ctx.activator != null ? this.name(ctx.activator) : 'Il tavolo';
-      this.prompt(`<b>${label(ctx.effect)}</b> di ${who}. Ti opponi? Tocca il tuo <b>Oppositio</b>.`,
+      const who = ctx.activator != null ? this.name(ctx.activator) : null;
+      const what = {
+        Oculus: `${who} vuole guardare <b>una tua carta</b> con <b>Oculus</b>.`,
+        Coniuratio: `${who} vuole guardare le tue carte con <b>Coniuratio</b>.`,
+        Tributum: `${who} ti fa pescare una carta con <b>Tributum</b>.`,
+        Negotium: `${who} vuole scambiare una tua carta con <b>Negotium</b>.`,
+      }[ctx.effect] || (who ? `<b>${label(ctx.effect)}</b> giocata da ${who}.` : `<b>${label(ctx.effect)}</b> colpisce tutti.`);
+      this.prompt(`${what} Ti opponi? Tocca il tuo <b>Oppositio</b>.`,
         [{ t: 'Lascia correre', fn: () => { const r = this.react; this.react = null; this.hidePrompt(); r?.resolve(null); this.render(); } }], true);
       this.timerBar(ctx.ms);
       this.render();
@@ -1388,6 +1394,17 @@ export class UI {
         return;
       }
       case 'effect': this.lastFx = { name: ev.name, p: ev.p }; if (ev.p != null && ev.name !== 'Gladiator') this.arena.play(ev.p, 'act', 1400); return this.effectFx(ev);
+      case 'oculusPick': {
+        if (ev.owner === this.me) return; // tocca a me: arriva la richiesta "Ti opponi?"
+        if (ev.p === this.me) return;
+        if (ev.owner === ev.p) {
+          const k = 'arcanus.tipOculus', seen = +(localStorage.getItem(k) || 0);
+          const txt = `${n(ev.p)} guarda <b>una sua carta</b>: non tocca le tue, quindi non puoi opporti. Potrai usare Oppositio quando qualcuno sceglie una delle tue carte.`;
+          if (seen < 3) { try { localStorage.setItem(k, seen + 1); } catch {} await this.info('Oculus', txt); }
+          else { this.flash(`${n(ev.p)} guarda una sua carta`); await wait(700); }
+        } else { this.flash(`${n(ev.p)} guarda una carta di ${n(ev.owner)}`); await wait(700); }
+        return;
+      }
       case 'noEffect': {
         const who = ev.p == null ? 'La carta' : ev.p === this.me ? 'L’hai' : `${n(ev.p)} l’ha`;
         const why = {
