@@ -1388,7 +1388,18 @@ export class UI {
         return;
       }
       case 'effect': this.lastFx = { name: ev.name, p: ev.p }; if (ev.p != null && ev.name !== 'Gladiator') this.arena.play(ev.p, 'act', 1400); return this.effectFx(ev);
-      case 'noEffect': this.flash(`${label(ev.name)} senza effetto: c’è Res Publica`); await wait(900); return;
+      case 'noEffect': {
+        const who = ev.p == null ? 'La carta' : ev.p === this.me ? 'L’hai' : `${n(ev.p)} l’ha`;
+        const why = {
+          'Res Publica': 'Con <b>Res Publica</b> in gioco le carte sono già scoperte: Oculus e Manifestum non servono.',
+          identical: `${who} scartata uguale alla carta in cima agli scarti. In questo caso vale come semplice carta scartata e il potere <b>non si attiva</b> (regola 3.5).`,
+          oppositio: 'Oppositio scartata nel proprio turno non fa nulla: serve solo per <b>opporsi</b> a una carta speciale giocata da un avversario, nel momento in cui viene giocata.',
+          notarget: 'Nessun avversario ha carte da colpire.',
+        }[ev.why] || '';
+        audio.sfx('flip');
+        await this.info(`${label(ev.name)} senza effetto`, why);
+        return;
+      }
       case 'cancelled': this.flash(`${label(ev.name)} annullata per tutti`); await wait(900); return;
       case 'window':
         if (!ev.eligible.includes(this.me)) this.tick(`${label(ev.name)}: gli avversari possono opporsi…`);

@@ -234,7 +234,10 @@ export class Game {
     this.changed();
     await this.emit({ type: 'discard', p: by ? by.idx : null, uid: card.uid, from, identical });
     this.checkEmpty();
-    if (!identical && !noEffect && isSpecial(card)) await this.resolve(card, by);
+    if (!noEffect && isSpecial(card)) {
+      if (identical) await this.emit({ type: 'noEffect', name: card.name, p: by ? by.idx : null, why: 'identical' });
+      else await this.resolve(card, by);
+    }
   }
 
   checkEmpty() {
@@ -333,9 +336,11 @@ export class Game {
     this.check();
     const name = card.name;
     if (this.rp && (name === 'Oculus' || name === 'Manifestum')) {
-      await this.emit({ type: 'noEffect', name, why: 'Res Publica' });
+      await this.emit({ type: 'noEffect', name, p: a ? a.idx : null, why: 'Res Publica' });
       return;
     }
+    // Oppositio scartata di propria iniziativa: non ha nulla a cui opporsi
+    if (name === 'Oppositio') { await this.emit({ type: 'noEffect', name, p: a ? a.idx : null, why: 'oppositio' }); return; }
     await this.emit({ type: 'effect', name, p: a ? a.idx : null, uid: card.uid });
     const fx = this['fx' + name];
     if (fx) await fx.call(this, card, a);
@@ -387,7 +392,7 @@ export class Game {
   async fxConiuratio(card, a) {
     if (!a) return;
     const targets = this.others(a).filter((p) => p.hand.length);
-    if (!targets.length) return;
+    if (!targets.length) { await this.emit({ type: 'noEffect', name: card.name, p: a.idx, why: 'notarget' }); return; }
     const t = this.players[await this.choose(a, 'coniuratioTarget', { players: targets.map((p) => p.idx) })] || targets[0];
     const opp = await this.oppose(card, [t.idx], 'each', a);
     if (opp.size || !t.hand.length) return;
