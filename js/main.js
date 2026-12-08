@@ -252,10 +252,17 @@ $('#net-host').onclick = async () => {
   netErr(''); const b = $('#net-host'); busy(b, true, 'Creo la sala…');
   const s = new HostSession(ui, { onLobby: (info) => renderLobby(info, 0) });
   s.seats[0].nick = nick;
-  try { await s.open(); net = { role: 'host', s }; show('lobby'); renderLobby(s.lobbyInfo(), 0); }
+  try { await s.open(); net = { role: 'host', s }; keepAwake(); show('lobby'); renderLobby(s.lobbyInfo(), 0); }
   catch (e) { netErr(e.message || 'Impossibile creare la partita.'); s.close(); }
   finally { busy(b, false); }
 };
+// chi ospita da telefono: schermo sempre acceso, altrimenti il telefono sospende la sala
+let wake = null;
+async function keepAwake() {
+  if (!('wakeLock' in navigator) || net?.role !== 'host' || document.visibilityState !== 'visible') return;
+  try { wake = await navigator.wakeLock.request('screen'); } catch { /* non disponibile */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && (!wake || wake.released)) keepAwake(); });
 async function joinWith(code) {
   const nick = needNick(); if (!nick) return;
   code = cleanCode(code);

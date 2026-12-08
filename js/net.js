@@ -4,12 +4,35 @@
 // Per i test in locale (?net=bc) lo stesso protocollo passa su BroadcastChannel tra schede dello stesso browser.
 
 const PREFIX = 'arcanus-v1-';
-const ICE = {
-  iceServers: [
-    { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-    { urls: 'stun:global.stun.twilio.com:3478' },
-  ],
-};
+// STUN basta in casa/Wi-Fi. Sulle reti mobili (4G/5G) gli operatori usano NAT "stretti": serve un relay TURN
+// che inoltri i dati quando il collegamento diretto non riesce.
+// TURN_API: chiave gratuita di Metered (20 GB/mese) — https://dashboard.metered.ca/signup → "TURN Server" → API key.
+const TURN_API = { app: '', key: '' }; // es. { app: 'arcanus', key: 'abc123…' }
+const STUN = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: 'stun:global.stun.twilio.com:3478' },
+];
+// relay pubblico di riserva (senza account, best-effort)
+const OPEN_RELAY = [
+  { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
+];
+let iceCache = null;
+function iceConfig() {
+  if (iceCache) return iceCache;
+  iceCache = (async () => {
+    let turn = OPEN_RELAY;
+    if (TURN_API.app && TURN_API.key) {
+      try {
+        const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 4000);
+        const r = await fetch(`https://${TURN_API.app}.metered.live/api/v1/turn/credentials?apiKey=${TURN_API.key}`, { signal: ctl.signal });
+        clearTimeout(t);
+        if (r.ok) { const list = await r.json(); if (Array.isArray(list) && list.length) turn = list; }
+      } catch { /* resta il relay di riserva */ }
+    }
+    return { iceServers: [...STUN, ...turn] };
+  })();
+  return iceCache;
+}
 
 export const useBC = () => new URLSearchParams(location.search).get('net') === 'bc';
 
@@ -59,14 +82,19 @@ function peerError(e) {
 }
 
 async function peerHost(code, onConnect) {
-  const Peer = await loadPeer();
+  const [Peer, config] = await Promise.all([loadPeer(), iceConfig()]);
   return new Promise((resolve, reject) => {
-    const peer = new Peer(PREFIX + code, { config: ICE, debug: 0 });
+    const peer = new Peer(PREFIX + code, { config, debug: 0 });
     let opened = false;
-    peer.on('open', () => { opened = true; resolve({ close: () => peer.destroy() }); });
+    const revive = () => { if (!peer.destroyed && peer.disconnected) { try { peer.reconnect(); } catch {} } };
+    // telefono: cambiando app (es. WhatsApp per mandare il codice) la pagina viene sospesa; al ritorno ci si ripresenta
+    const onVis = () => { if (document.visibilityState === 'visible') revive(); };
+    document.addEventListener('visibilitychange', onVis);
+    addEventListener('online', revive);
+    peer.on('open', () => { opened = true; resolve({ close: () => { document.removeEventListener('visibilitychange', onVis); removeEventListener('online', revive); peer.destroy(); } }); });
     peer.on('error', (e) => { if (!opened) reject(new Error(peerError(e))); else console.warn('peer', e.type); });
     // se cade solo il collegamento al server di presentazione, le partite in corso continuano: ci si ricollega
-    peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch {} }, 1500); });
+    peer.on('disconnected', () => { if (!peer.destroyed) setTimeout(revive, 1500); });
     peer.on('connection', (dc) => {
       dc.on('open', () => {
         const c = wrapConn((o) => dc.send(o), () => dc.close());
@@ -79,16 +107,28 @@ async function peerHost(code, onConnect) {
   });
 }
 
+const NO_ANSWER = 'La partita non risponde. Chi ospita deve tenere aperta la pagina del gioco (se ospita da telefono, non deve cambiare app). Riprova tra poco.';
+const NO_ROUTE = 'Le due reti non riescono a collegarsi (succede spesso in 4G). Riprova, oppure collegatevi al Wi-Fi.';
+
 async function peerJoin(code) {
-  const Peer = await loadPeer();
+  const [Peer, config] = await Promise.all([loadPeer(), iceConfig()]);
   return new Promise((resolve, reject) => {
-    const peer = new Peer({ config: ICE, debug: 0 });
-    let done = false;
-    const fail = (msg) => { if (done) return; done = true; try { peer.destroy(); } catch {} reject(new Error(msg)); };
-    const to = setTimeout(() => fail('La partita non risponde. Controlla il codice e la connessione.'), 20000);
+    const peer = new Peer({ config, debug: 0 });
+    let done = false, iceFailed = false;
+    const fail = (msg) => { if (done) return; done = true; clearTimeout(to); try { peer.destroy(); } catch {} reject(new Error(msg)); };
+    const to = setTimeout(() => fail(iceFailed ? NO_ROUTE : NO_ANSWER), 25000);
     peer.on('error', (e) => fail(peerError(e)));
     peer.on('open', () => {
       const dc = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+      // se il collegamento diretto fallisce lo diciamo subito, senza aspettare il timeout
+      const watchIce = () => {
+        const pc = dc.peerConnection;
+        if (!pc) return setTimeout(watchIce, 200);
+        pc.addEventListener('iceconnectionstatechange', () => {
+          if (pc.iceConnectionState === 'failed') { iceFailed = true; fail(NO_ROUTE); }
+        });
+      };
+      watchIce();
       dc.on('open', () => {
         if (done) return; done = true; clearTimeout(to);
         const c = wrapConn((o) => dc.send(o), () => { dc.close(); peer.destroy(); });

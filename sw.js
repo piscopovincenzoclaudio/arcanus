@@ -1,6 +1,6 @@
 // Service worker di Arcanus: rende il gioco installabile e giocabile anche senza rete.
 // Prima prova la rete (così gli aggiornamenti arrivano subito), se manca usa la copia salvata.
-const CACHE = 'arcanus-v3';
+const CACHE = 'arcanus-v4';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './css/style.css', './js/main.js', './manifest.webmanifest'])).then(() => self.skipWaiting()));
 });
