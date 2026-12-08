@@ -116,7 +116,7 @@ async function peerJoin(code) {
     const peer = new Peer({ config, debug: 0 });
     let done = false, iceFailed = false;
     const fail = (msg) => { if (done) return; done = true; clearTimeout(to); try { peer.destroy(); } catch {} reject(new Error(msg)); };
-    const to = setTimeout(() => fail(iceFailed ? NO_ROUTE : NO_ANSWER), 25000);
+    const to = setTimeout(() => fail(iceFailed ? NO_ROUTE : NO_ANSWER), 10000);
     peer.on('error', (e) => fail(peerError(e)));
     peer.on('open', () => {
       const dc = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
@@ -141,42 +141,118 @@ async function peerJoin(code) {
   });
 }
 
-// ---------- BroadcastChannel (test in locale) ----------
-function bcHost(code, onConnect) {
-  const ch = new BroadcastChannel('arcanus-' + code);
+// ---------- stanza a messaggi (BroadcastChannel in locale, MQTT come riserva su internet) ----------
+// Stesso protocollo: ogni messaggio ha "to" ('host' o l'id dell'amico). Il canale MQTT passa da un server
+// pubblico via WebSocket: funziona su qualunque rete (anche 4G) quando il collegamento diretto non riesce.
+function roomHost(ch, onConnect) {
   const conns = new Map();
-  ch.onmessage = ({ data: m }) => {
+  ch.onmsg((m, via) => {
     if (!m || m.to !== 'host') return;
     if (m.k === 'open') {
       const cid = m.cid;
-      const c = wrapConn((o) => ch.postMessage({ to: cid, k: 'data', d: o }), () => ch.postMessage({ to: cid, k: 'bye' }));
+      conns.get(cid)?._closed();
+      const c = wrapConn((o) => via.post({ to: cid, k: 'data', d: o }), () => via.post({ to: cid, k: 'bye' }));
       conns.set(cid, c);
-      ch.postMessage({ to: cid, k: 'opened' });
+      via.post({ to: cid, k: 'opened' });
       onConnect(c);
     } else if (m.k === 'data') conns.get(m.cid)?._emit(m.d);
     else if (m.k === 'bye') { conns.get(m.cid)?._closed(); conns.delete(m.cid); }
-  };
-  return Promise.resolve({ close: () => { conns.forEach((c) => c.close()); ch.close(); } });
+  });
+  return { close: () => { conns.forEach((c) => c.close()); ch.close(); } };
 }
-function bcJoin(code) {
+function roomJoin(ch, cid, ms) {
   return new Promise((resolve, reject) => {
-    const ch = new BroadcastChannel('arcanus-' + code);
-    const cid = Math.random().toString(36).slice(2);
     let c = null;
-    const to = setTimeout(() => { ch.close(); reject(new Error('Partita non trovata: controlla il codice.')); }, 3000);
-    ch.onmessage = ({ data: m }) => {
+    const to = setTimeout(() => { ch.close(); reject(new Error('Partita non trovata: controlla il codice.')); }, ms);
+    ch.onmsg((m) => {
       if (!m || m.to !== cid) return;
-      if (m.k === 'opened') {
+      if (m.k === 'opened' && !c) {
         clearTimeout(to);
-        c = wrapConn((o) => ch.postMessage({ to: 'host', cid, k: 'data', d: o }), () => { ch.postMessage({ to: 'host', cid, k: 'bye' }); ch.close(); });
+        c = wrapConn((o) => ch.post({ to: 'host', cid, k: 'data', d: o }), () => { ch.post({ to: 'host', cid, k: 'bye' }); ch.close(); });
         addEventListener('pagehide', () => c.close());
         resolve(c);
       } else if (m.k === 'data') c?._emit(m.d);
       else if (m.k === 'bye') c?._closed();
-    };
-    ch.postMessage({ to: 'host', cid, k: 'open' });
+    });
+    ch.post({ to: 'host', cid, k: 'open' });
   });
 }
+const newCid = () => Math.random().toString(36).slice(2, 10);
 
-export const hostRoom = (code, onConnect) => (useBC() ? bcHost(code, onConnect) : peerHost(code, onConnect));
-export const joinRoom = (code) => (useBC() ? bcJoin(code) : peerJoin(code));
+function bcChannel(code) {
+  const ch = new BroadcastChannel('arcanus-' + code);
+  const api = { post: (m) => ch.postMessage(m), onmsg: (fn) => { ch.onmessage = ({ data }) => fn(data, api); }, close: () => ch.close() };
+  return api;
+}
+
+const BROKERS = new URLSearchParams(location.search).get('mqtt')?.split(',') || [   // ?mqtt=… solo per i test
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
+];
+let mqttLib = null;
+const loadMqtt = () => (mqttLib ||= import('./vendor/mqtt.esm.js').then((m) => m.connect || m.default?.connect));
+const topic = (code, who) => `arcanus-v1/${code}/${who === 'host' ? 'h' : who}`;
+
+// un client MQTT su un server; me = 'host' oppure l'id dell'amico
+async function mqttChannel(url, code, me, ms = 6000) {
+  const connect = await loadMqtt();
+  return new Promise((resolve, reject) => {
+    const cl = connect(url, { clientId: 'arc-' + newCid(), clean: true, connectTimeout: ms, reconnectPeriod: 2000, keepalive: 30 });
+    let fn = null, ok = false;
+    const to = setTimeout(() => { if (!ok) { cl.end(true); reject(new Error('mqtt timeout')); } }, ms);
+    cl.on('message', (_t, buf) => { try { fn?.(JSON.parse(buf.toString()), api); } catch {} });
+    const api = {
+      url,
+      post: (m) => cl.publish(topic(code, m.to), JSON.stringify(m), { qos: 1 }),
+      onmsg: (f) => { fn = f; },
+      close: () => { try { cl.end(true); } catch {} },
+    };
+    cl.on('connect', () => {
+      if (ok) return;
+      cl.subscribe(topic(code, me), { qos: 1 }, (err) => {
+        if (err) { clearTimeout(to); cl.end(true); reject(err); return; }
+        ok = true; clearTimeout(to); resolve(api);
+      });
+    });
+  });
+}
+// chi ospita ascolta su tutti i server raggiungibili; risponde su quello da cui arriva l'amico
+async function mqttHost(code, onConnect) {
+  const chans = (await Promise.allSettled(BROKERS.map((u) => mqttChannel(u, code, 'host')))).filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  if (!chans.length) throw new Error('mqtt non raggiungibile');
+  const merged = { onmsg: (f) => chans.forEach((c) => c.onmsg(f)), close: () => chans.forEach((c) => c.close()) };
+  return roomHost(merged, onConnect);
+}
+async function mqttJoin(code) {
+  for (const u of BROKERS) {
+    const cid = newCid();
+    let ch;
+    try { ch = await mqttChannel(u, code, cid); } catch { continue; }
+    try { return await roomJoin(ch, cid, 6000); } catch { /* prova il server successivo */ }
+  }
+  throw new Error(NO_ANSWER);
+}
+
+// ---------- scelta del trasporto ----------
+function netHost(code, onConnect) {
+  // collegamento diretto + riserva MQTT insieme: si parte appena uno dei due è pronto, l'altro si aggiunge dopo
+  const rooms = [];
+  let closed = false;
+  const handle = { close: () => { closed = true; rooms.forEach((r) => { try { r.close(); } catch {} }); } };
+  const add = (p) => p.then((r) => { if (closed) r.close(); else rooms.push(r); return r; });
+  return Promise.any([add(peerHost(code, onConnect)), add(mqttHost(code, onConnect))])
+    .then(() => handle)
+    .catch((e) => { throw e.errors?.[0] || e; });
+}
+async function netJoin(code) {
+  try { return await peerJoin(code); }
+  catch (e) {
+    console.warn('diretto non riuscito, passo alla riserva:', e.message);
+    try { return await mqttJoin(code); }
+    catch { throw e; }
+  }
+}
+
+export const hostRoom = (code, onConnect) => (useBC() ? Promise.resolve(roomHost(bcChannel(code), onConnect)) : netHost(code, onConnect));
+export const joinRoom = (code) => { if (useBC()) { const cid = newCid(); return roomJoin(bcChannel(code), cid, 3000); } return netJoin(code); };
